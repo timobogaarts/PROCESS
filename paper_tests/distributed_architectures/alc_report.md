@@ -2,14 +2,14 @@
 
 Augmented Lagrangian coordination (Tosserams, Etman & Rooda 2008, non-hierarchical form)
 of the Helias stellarator problem split into **build**, **operation** and **economics**.
-The code is in `alc.py`; the partition, the AAO base and the shared driving code are in
-`partition.py` (renamed from `common.py`); `benchmark.py` compares AAO, the sequential
+The code is in `alc.py`; the partition, the base problem and the shared driving code are in
+`partition.py` (renamed from `common.py`); `benchmark.py` compares SAND, the sequential
 split and ALC. This folder moved from `PROCESS/distributed_architectures/` (gitignored
 scratch) to `paper_tests/distributed_architectures/` on 2026-11-11. This file records what
 the implementation is, every change convergence needed and why, and every run with its
 result. Keep it current.
 
-Reference: the file's own problem under SAND (AAO) converges from the file's start to
+Reference: the file's own problem under SAND converges from the file's start to
 **COE 1.2184414**, in 23 iterations with VMCON and 16 with SLSQP.
 
 ## Departures from Tosserams, Etman & Rooda (2008)
@@ -26,7 +26,7 @@ is `anderson.AndersonCoordinator` at scipy's defaults, with every weight 0.5.
      alternating-direction variant, which it notes is outside its convergence proof.
    - *What is added.* The next point is not the sweep's own answer: Anderson mixing of
      the last five sweeps picks it.
-   - *What stays.* The fixed point, and with it the equivalence with AAO.
+   - *What stays.* The fixed point, and with it the equivalence with SAND.
    - *Effect.* 262 sweeps, against 948 for the plain alternating direction at the same
      weight (T13) and 2336 for the earlier configuration below.
 2. **β = 1: the weights are never raised**, as in the earlier configuration (item 3 below).
@@ -43,7 +43,7 @@ Tuning within the paper's algorithm:
 - w₀ = 0.5, within the range Eq. 29 would give here (0.2–0.5).
 
 **The earlier configuration** (`alc.Coordinator`; R7–R10 and the 2026-11-11 benchmark;
-T1 in section 6) departed in three other choices. Each was needed to reach AAO's
+T1 in section 6) departed in three other choices. Each was needed to reach SAND's
 optimum with plain sweeps (section 3):
 
 1. **The inner loop ends when the copies settle, with a fixed tolerance.** The paper
@@ -59,7 +59,7 @@ optimum with plain sweeps (section 3):
    `‖q^k − q^{k−1}‖∞ < ε` and `‖q^k‖∞ < ε` (Eqs. 26–27). Here it also requires the
    multiplier step `max|2w²c|` ≤ 10⁻³, the copies' movement ≤ 10⁻⁶ and COE's movement ≤
    10⁻⁷ over a sweep. The paper's two tests were met at R3's and R4's non-optimal points,
-   which AAO, started there, left for its own optimum.
+   which SAND, started there, left for its own optimum.
 3. **β = 1: the weights are never raised.** The paper's Eq. 25 has β > 1, with β = 2.2,
    γ = 0.4 for its exact inner loop and β = 2.0, γ = 0.5 for the inexact one. With
    β = 2.2 the weights rose to 23 in the transient, and the design then crept for
@@ -97,7 +97,7 @@ all.
 - Each constraint is relaxed by `φ(c) = vᵀc + ‖w∘c‖²`. Each discipline minimises its share
   of the objective plus the `φ` terms of the constraints that touch its own variables,
   subject to its own constraints.
-- **Equivalence.** At `c = 0` the three subproblems' KKT conditions combine into AAO's,
+- **Equivalence.** At `c = 0` the three subproblems' KKT conditions combine into SAND's,
   with `v` as the multipliers of the consistency constraints. This needs no convexity;
   convergence is only proven for convex problems, so here it is empirical.
 - No derivative is taken through any optimiser. Each subproblem differentiates its own
@@ -105,28 +105,28 @@ all.
 
 ## 2. The graph
 
-Every recipe starts from the **AAO base** (`partition.base`): `problem_model`, the
+Every recipe starts from the **base problem** (`partition.base`): `problem_model`, the
 machine, every constraint body, the merit, and `Opt` over all eight variables, which is
-what AAO's `SAND` is applied to. Recipes use primitive ops only, one at a time, in the
+what cottax's `SAND` is applied to. Recipes use primitive ops only, one at a time, in the
 three steps of jaxgraph's `examples/sellar_plans.py`. Where the Sellar base holds each
 bound and constraint as its own requirement node, this base holds all 30 inside `Opt`,
 and no op splits a node. So a recipe undetermines and deletes `Opt` ("what the
 architecture replaces"), then inserts each of its problems with its share of `Opt`'s
-relations, unchanged. Inside each problem it does what AAO's SAND does to the whole,
-taken from AAO's own recipe on the same base: the same two cuts and closures (both in
+relations, unchanged. Inside each problem it does what SAND does to the whole,
+taken from SAND's own recipe on the same base: the same two cuts and closures (both in
 operation) and the coil's implicit solve (build) combined in.
 
 The ALC recipe (`alc.recipe`, 111 ops):
 
 1. **Remove.**
    - Every cut first, while `Opt` still determines the design: the 43 link cuts onto
-     `OperationCopy` / `EconomicsCopy`, then AAO's three cuts of operation's cycles.
+     `OperationCopy` / `EconomicsCopy`, then SAND's three cuts of operation's cycles.
    - `Opt` and the coil solve undetermined, and `Opt` deleted.
 2. **Assemble.**
    - Per discipline, in binding order: its problem (a condition node determining
      nothing, with `Opt`'s bounds of its design and its constraints) and its objective
      function.
-   - `consistency` (`c` at the end of a sweep) and AAO's two closures.
+   - `consistency` (`c` at the end of a sweep) and SAND's two closures.
    - The closures combined into operation, the coil solve into build.
 3. **Add.**
    - Each discipline determined: its design, the unknowns of what was combined into it,
@@ -139,7 +139,7 @@ The ALC recipe (`alc.recipe`, 111 ops):
    - The three problems nested in it.
 
 The sequential recipe (`sequential.recipe`, 15 ops) is the same without copies or
-coordination: AAO's cuts; `Opt` and the coil solve undetermined, `Opt` deleted; the
+coordination: SAND's cuts; `Opt` and the coil solve undetermined, `Opt` deleted; the
 magnet stage (its bounds with `b_t ≥ 5`, the coil constraints, `0.2 rmajor`) and the
 plasma stage (its bounds, the other constraints, COE) inserted, the closures and the solve
 combined in; each determined. Both stages sit at the root, and the plasma runs after the
@@ -211,7 +211,7 @@ numbers refer to the table in section 4.
    - *Stopping on `max|c|` alone* (R3) stopped at consistent but unpriced designs, +1.7 %
      on COE.
    - *Adding the multiplier step `max|2w²c|` ≤ 10⁻³* (R4) still stopped early: +1.7 % from
-     w₀ = 5.6, +0.39 % from w₀ ≈ 1. AAO (SAND, VMCON) started at either point moved to
+     w₀ = 5.6, +0.39 % from w₀ ≈ 1. SAND (VMCON) started at either point moved to
      its own optimum, 1.2184414, so neither was a minimum.
    - *Cause.* Under stiff penalties each discipline moves only as far as the others' last
      values let it. The design creeps toward the optimum while `c` and the multiplier step
@@ -237,7 +237,7 @@ numbers refer to the table in section 4.
      during the transient, and then stayed (change 4). From there each sweep moved the
      design along the prices by about `1/(2w²)`, so it crept: +1.7·10⁻⁵ on COE and
      `f_alpha` 31 % off after 3000 sweeps, still moving. With β = 1 and w = 1 the
-     multipliers alone close the gaps. It stopped by its own test at sweep 2336 on AAO's
+     multipliers alone close the gaps. It stopped by its own test at sweep 2336 on SAND's
      optimum, design included.
    - *Why it is safe.* The method of multipliers converges at a fixed weight, locally for
      a nonconvex problem if the weight is large enough. Raising it is a safeguard, not
@@ -282,24 +282,24 @@ coordination (COE plus every `φ`), a small change.
 
 ## 4. Runs
 
-AAO reference: 1.2184414. Each sweep takes about 0.1–0.15 s (all three disciplines); compilation is about 15 s.
+SAND reference: 1.2184414. Each sweep takes about 0.1–0.15 s (all three disciplines); compilation is about 15 s.
 
-| Run | Setting | Sweeps | Updates | max\|c\| | COE | vs AAO | Note |
+| Run | Setting | Sweeps | Updates | max\|c\| | COE | vs SAND | Note |
 |---|---|---|---|---|---|---|---|
 | R0 | VMCON, alternating direction, w₀ 5.6, unscaled objectives | 2 | 2 | 13 | — | — | operation and economics refused at the start (status 4) |
 | R0b | VMCON, one sweep, scaled objectives | 1 | — | — | — | — | operation NaN at iteration 4: copies of surface and volume negative |
 | R1 | SLSQP, scaled, alternating direction | 60 (cap) | 60 | 0.62 | 1.106 | not consistent | weights 7·10¹⁶, `c` oscillating |
 | R2 | R1 plus inexact inner loop (10⁻³, 25) | 400 (cap) | 104 | 1.0 | 1.058 | not consistent | `c` 4.7·10⁻⁵ at sweep 86, then broke; weights 10²⁶ |
 | R3 | R2 plus weight guard, tolerance 10⁻⁴ | 94 | 8 | 1.8·10⁻⁵ | 1.239094 | +1.70 % | stopped on `c` alone |
-| R4 | R3 plus multiplier-step stop, w₀ 5.6 | 100 | 14 | 4.3·10⁻⁷ | 1.238880 | +1.68 % | AAO from here: 22 iterations to 1.2184414 |
-| R4b | R4 with w₀ ≈ 1.0 | 164 | 13 | 5.0·10⁻⁶ | 1.223238 | +0.39 % | AAO from here: 18 iterations to 1.2184414 |
+| R4 | R3 plus multiplier-step stop, w₀ 5.6 | 100 | 14 | 4.3·10⁻⁷ | 1.238880 | +1.68 % | SAND from here: 22 iterations to 1.2184414 |
+| R4b | R4 with w₀ ≈ 1.0 | 164 | 13 | 5.0·10⁻⁶ | 1.223238 | +0.39 % | SAND from here: 18 iterations to 1.2184414 |
 | R5 | R4 and R4b with `ftol` 10⁻¹³ | 100 / 163 | 14 / 12 | ~2·10⁻⁶ | 1.238874 / 1.223270 | — | `ftol` ruled out |
 | R6 | R4 plus COE and settled-copies stop, w₀ 1 | 3000 (cap) | 2831 | 8·10⁻⁹ | 1.2184626 | +1.7·10⁻⁵ | still creeping, about 2·10⁻⁷ per sweep; 392 s |
-| R7 | R6 with β = 1 (weights fixed at 1) | 2336 | 2025 | 6.1·10⁻⁷ | 1.2184414 | ~0 | stopped by its own test; 290 s; design matches AAO |
-| R8 | the defaults (= R7), with the AAO checks | 2336 | 2025 | 6.1e-07 | 1.2184418 | +2.7·10⁻⁷ | 238 s; AAO from ALC's answer: 3 iterations to 1.2184414, so the same minimum |
-| R9 | R8 on the rebuilt recipe (AAO base, primitive ops), in `benchmark.py` | 2336 | 2025 | — | 1.2184418 | +2.7·10⁻⁷ | identical to R8 in every count; 251 ± 10 s warm over 5 runs |
+| R7 | R6 with β = 1 (weights fixed at 1) | 2336 | 2025 | 6.1·10⁻⁷ | 1.2184414 | ~0 | stopped by its own test; 290 s; design matches SAND |
+| R8 | the defaults (= R7), with the SAND checks | 2336 | 2025 | 6.1e-07 | 1.2184418 | +2.7·10⁻⁷ | 238 s; SAND from ALC's answer: 3 iterations to 1.2184414, so the same minimum |
+| R9 | R8 on the rebuilt recipe (base problem, primitive ops), in `benchmark.py` | 2336 | 2025 | — | 1.2184418 | +2.7·10⁻⁷ | identical to R8 in every count; 251 ± 10 s warm over 5 runs |
 | R10 | R9 with ALC's own driver (`Coordinator` updates `v`, `w`; no `multiplier_update` node) | 2336 | 2025 | — | 1.2184418 | +2.7·10⁻⁷ | identical to R9 in every count and in the design; 253 ± 24 s warm over 5 runs (laptop in use) |
-| R11 | **the paper baseline** (Anderson at scipy's defaults, w₀ 0.5; section 7), `alc.py` with the AAO checks | 262 | 262 | 5.1·10⁻⁷ | 1.2184412 | −2.3·10⁻⁷ | as T20; AAO from ALC's answer: 2 iterations to 1.2184414, so the same minimum |
+| R11 | **the paper baseline** (Anderson at scipy's defaults, w₀ 0.5; section 7), `alc.py` with the SAND checks | 262 | 262 | 5.1·10⁻⁷ | 1.2184412 | −2.3·10⁻⁷ | as T20; SAND from ALC's answer: 2 iterations to 1.2184414, so the same minimum |
 | R12 | R11 in `benchmark.py`, 2026-11-16 | 262 | 262 | — | 1.2184412 | −2.3·10⁻⁷ | identical to R11 in every count; 22.8 ± 0.9 s warm over 5 runs (section 5) |
 
 The tuning runs (T1–T14, 2026-11-16) are in section 6.
@@ -311,12 +311,12 @@ R6 trajectory:
 | COE | 1.22324 | 1.22052 | 1.21949 | 1.21884 | 1.21855 | 1.21846 |
 
 The weights rose from 1 to 23.4 by sweep 300 and then stayed (the guard). The R6 design at
-sweep 3000 against AAO's:
+sweep 3000 against SAND's:
 
 | | `b_t` | `rmajor` | `te` | `dene` | `hfact` | `tdmptf` | `fcutfsu` | `f_alpha` |
 |---|---|---|---|---|---|---|---|---|
 | R6 | 4.748 | 26.678 | 5.704 | 1.771e20 | 1.053 | 32.56 | 0.7201 | 0.0393 |
-| AAO | 4.716 | 26.645 | 5.703 | 1.739e20 | 1.048 | 31.81 | 0.7177 | 0.0299 |
+| SAND | 4.716 | 26.645 | 5.703 | 1.739e20 | 1.048 | 31.81 | 0.7177 | 0.0299 |
 
 R7 trajectory:
 
@@ -327,19 +327,19 @@ R7 trajectory:
 
 COE dips below the optimum (1.21438 at sweep 300) while the copies are still
 inconsistent: the relaxed problem lets economics price a plant that build and operation
-do not yet deliver. The R7 design against AAO's:
+do not yet deliver. The R7 design against SAND's:
 
 | | `b_t` | `rmajor` | `te` | `dene` | `hfact` | `tdmptf` | `fcutfsu` | `f_alpha` |
 |---|---|---|---|---|---|---|---|---|
 | R7 | 4.7164 | 26.6446 | 5.7027 | 1.73916e20 | 1.0480 | 31.822 | 0.7178 | 0.0299 |
-| AAO | 4.7165 | 26.6445 | 5.7027 | 1.73918e20 | 1.0480 | 31.810 | 0.7177 | 0.0299 |
+| SAND | 4.7165 | 26.6445 | 5.7027 | 1.73918e20 | 1.0480 | 31.810 | 0.7177 | 0.0299 |
 
-## 5. Comparison: AAO, sequential, ALC
+## 5. Comparison: SAND, sequential, ALC
 
 **The paper baseline (R12).** `benchmark.py`, 2026-11-16, one CPU (laptop),
 single-threaded BLAS.
 - *Every case.* SLSQP at `ftol` 1e-8 and `max_iter` 500, scaled, from the file's
-  design; every recipe on the AAO base.
+  design; every recipe on the base problem.
 - *ALC's coordination.* `anderson.py` at scipy's defaults, every weight 0.5.
 - *Timing.* Warm: mean ± standard deviation of 5 runs of the compiled graph. Every count
   was identical in all runs.
@@ -347,9 +347,9 @@ single-threaded BLAS.
   `42fd44e`.
 - Snellius timings to follow.
 
-| Case | COE | vs AAO | Max violation | Overarching loop | SLSQP iterations (solves) | Cold (s) | Warm (s) |
+| Case | COE | vs SAND | Max violation | Overarching loop | SLSQP iterations (solves) | Cold (s) | Warm (s) |
 |---|---|---|---|---|---|---|---|
-| AAO (SAND) | 1.2184414 | — | 2.2·10⁻¹³ | — | Opt 16 (1) | 9.7 | 0.07 ± 0.00 |
+| SAND | 1.2184414 | — | 2.2·10⁻¹³ | — | Opt 16 (1) | 9.7 | 0.07 ± 0.00 |
 | Sequential | 1.2721691 | +4.4 % | 4.2·10⁻⁹ | — | magnet 11 (1); plasma 122 (1) | 7.9 | 0.54 ± 0.02 |
 | ALC | 1.2184412 | −2.3·10⁻⁷ | 9.1·10⁻¹⁰ | 262 sweeps, 262 multiplier updates | build 2 919 (263); operation 5 221 (263); economics 3 443 (263) | 35.8 | 22.8 ± 0.9 |
 
@@ -357,13 +357,13 @@ Per solve, ALC's disciplines take 11.1 (build), 19.9 (operation) and 13.1 (econo
 iterations. No solve failed in any case.
 
 - **Optima.**
-  - *ALC against AAO.* They agree to 2.3·10⁻⁷ in COE and to 4–5 digits in the design.
-    The largest difference is `tdmptf`, 31.812 against 31.811. AAO started at ALC's
+  - *ALC against SAND.* They agree to 2.3·10⁻⁷ in COE and to 4–5 digits in the design.
+    The largest difference is `tdmptf`, 31.812 against 31.811. SAND started at ALC's
     answer takes 2 iterations and stays at its own optimum (R11).
   - *The sequential split* is a different, worse design: +4.4 % COE, with `b_t` held at
     5 T and `tdmptf` at 4.1 s.
 - **Cost.**
-  - *Against AAO.* About 330× AAO's warm time: 11 583 SLSQP iterations over 789 solves,
+  - *Against SAND.* About 330× SAND's warm time: 11 583 SLSQP iterations over 789 solves,
     against 16 in one, about 2.0 ms per iteration.
   - *Against the 2026-11-11 benchmark* (below): 9× fewer sweeps, 7.5× fewer
     iterations and 11× less time.
@@ -373,9 +373,9 @@ iterations. No solve failed in any case.
 **The 2026-11-11 benchmark (R9),** with `alc.Coordinator` (the earlier configuration:
 inexact inner loop, w₀ 1), under the same settings otherwise:
 
-| Case | COE | vs AAO | Max violation | Overarching loop | SLSQP iterations (solves) | Cold (s) | Warm (s) |
+| Case | COE | vs SAND | Max violation | Overarching loop | SLSQP iterations (solves) | Cold (s) | Warm (s) |
 |---|---|---|---|---|---|---|---|
-| AAO (SAND) | 1.2184414 | — | 2.2·10⁻¹³ | — | Opt 16 (1) | 10.8 | 0.09 ± 0.01 |
+| SAND | 1.2184414 | — | 2.2·10⁻¹³ | — | Opt 16 (1) | 10.8 | 0.09 ± 0.01 |
 | Sequential | 1.2721691 | +4.4 % | 4.2·10⁻⁹ | — | magnet 11 (1); plasma 122 (1) | 10.1 | 0.69 ± 0.06 |
 | ALC | 1.2184418 | +2.7·10⁻⁷ | 1.3·10⁻¹⁰ | 2336 sweeps, 2025 multiplier updates | build 31 345 (2337); operation 44 168 (2337); economics 11 210 (2337) | 296 | 251 ± 10 |
 
@@ -383,10 +383,10 @@ inexact inner loop, w₀ 1), under the same settings otherwise:
   (economics) iterations.
 - *R10*, after the multiplier rule moved into ALC's own driver, reproduced every count
   and digit. Its times, cold / warm, on the same laptop under more load: 13.1 s / 0.12 s
-  (AAO), 11.5 s / 0.80 s (sequential), 249 s / 253 ± 24 s (ALC).
-- *Optima.* ALC and AAO agreed to 2.7·10⁻⁷ in COE and to 3–5 digits in the design
+  (SAND), 11.5 s / 0.80 s (sequential), 249 s / 253 ± 24 s (ALC).
+- *Optima.* ALC and SAND agreed to 2.7·10⁻⁷ in COE and to 3–5 digits in the design
   (`tdmptf` 31.82 against 31.81).
-- *Cost.* About 2800× AAO's warm time: 86 723 SLSQP iterations over 7011 solves, about
+- *Cost.* About 2800× SAND's warm time: 86 723 SLSQP iterations over 7011 solves, about
   2.9 ms per iteration. The slow linear tail drove it.
 
 The rest of this section was written for R9; the change since R12 is marked.
@@ -425,7 +425,7 @@ script was not kept.
 - **Everything else** is as in the benchmark: SLSQP at its settings, from the file's start.
   The stopping test is the same, except where `tol` is given.
 - **What is compared.** Settings are compared on the sweep from which COE stays within a
-  given distance of AAO's, not on when they stop. The stopping test was set at w = 1. Its
+  given distance of SAND's, not on when they stop. The stopping test was set at w = 1. Its
   multiplier-step test, `2w²c ≤ 10⁻³`, is a weaker test of `c` at smaller weights. At
   w₀ = 0.5 with the default `tol` 10⁻⁴ (T8), it stopped at 788 sweeps with COE 1.8·10⁻⁵
   off and `max|c|` 4·10⁻⁵. With `tol` 10⁻⁶, every run stops at `max|c|` ≤ 10⁻⁶, below the
@@ -433,7 +433,7 @@ script was not kept.
 - **Cost.** SLSQP iterations are deterministic. The times are not: the same work (T1, T7)
   ran at 0.074 and 0.093 s per sweep in different batches on the laptop.
 
-| Run | Setting (else the defaults: w₀ 1, β 1, inner loop 10⁻³ / 25, `tol` 10⁻⁴) | Stop | COE within 10⁻⁴ / 10⁻⁵ / 10⁻⁶ of AAO from sweep | `max\|c\|` ≤ 10⁻⁶ from | COE vs AAO at stop | Design vs AAO | SLSQP iterations | Loop (s) |
+| Run | Setting (else the defaults: w₀ 1, β 1, inner loop 10⁻³ / 25, `tol` 10⁻⁴) | Stop | COE within 10⁻⁴ / 10⁻⁵ / 10⁻⁶ of SAND from sweep | `max\|c\|` ≤ 10⁻⁶ from | COE vs SAND at stop | Design vs SAND | SLSQP iterations | Loop (s) |
 |---|---|---|---|---|---|---|---|---|
 | T1 | the defaults (= R9) | 2336 | 1578 / 1852 / 2142 | 2271 | +2.7·10⁻⁷ | 3.5·10⁻⁴ | 86 723 | 174 |
 | T2 | w₀ 2 | 3000 (cap) | 2598 / – / – | – | −2.0·10⁻⁵ | 0.28 | 103 389 | 238 |
@@ -450,7 +450,7 @@ script was not kept.
 | **T13** | **w₀ 0.5, alternating direction, `tol` 10⁻⁶** | **948** | **522 / 743 / 941** | **948** | **+2.8·10⁻⁷** | **9.1·10⁻⁶** | **42 865** | **92** |
 | T14 | w₀ 0.3, `tol` 10⁻⁶ | failed in sweep 1 | | | | | | |
 
-"Design vs AAO" is the largest relative difference over the eight iteration variables.
+"Design vs SAND" is the largest relative difference over the eight iteration variables.
 
 **Findings.**
 
@@ -487,7 +487,7 @@ script was not kept.
 **Recommendation: T13** (w₀ = 0.5, alternating direction, `tol` 10⁻⁶).
 - *Gain.* 948 sweeps against 2336, 42 865 SLSQP iterations against 86 723, and about
   half the loop time. It reaches the same optimum: COE +2.8·10⁻⁷, design within 10⁻⁵ of
-  AAO's, closer than the defaults' 3.5·10⁻⁴.
+  SAND's, closer than the defaults' 3.5·10⁻⁴.
 - *Effect on the departures.*
   - Departure 1 becomes the paper's alternating-direction variant.
   - Departure 2 stays, with `tol` 10⁻⁶.
@@ -495,7 +495,7 @@ script was not kept.
   - w₀ moves into Eq. 29's range.
 - **Not yet adopted.** `alc.py`'s defaults, the benchmark (section 5) and the README are
   still T1/R9. Adopting T13 means changing three constants (`INITIAL_WEIGHT`,
-  `INNER_TOLERANCE`, `TOLERANCE`), rerunning the benchmark and the AAO-from-ALC check, and
+  `INNER_TOLERANCE`, `TOLERANCE`), rerunning the benchmark and the SAND-from-ALC check, and
   updating the numbers.
 
 **What tuning cannot fix.** The tail is still linear, at about 0.989 per sweep. A further
@@ -523,7 +523,7 @@ ALC carries them only through the copies and the multipliers.
 - *Where it falls short.* It predicts a 4× faster tail from w = 1 to 0.5. The runs show
   1.4–2.7×, so it is at most part of the story.
 - *A test.* Log the design per sweep and compare the tail's direction and rate with COE's
-  curvature at AAO's optimum.
+  curvature at SAND's optimum.
 
 **Sweep order (T15–T19).**
 - *What was run.* Gauss–Seidel in each of the five other orders of build, operation and
@@ -533,7 +533,7 @@ ALC carries them only through the copies and the multipliers.
   lagged value the coordination moves each sweep. The five constant crossings are lagged
   the same way.
 
-| Run | Order | Sweeps | COE within 10⁻² / 10⁻⁴ / 10⁻⁶ from sweep | SLSQP iterations | COE vs AAO | Design vs AAO |
+| Run | Order | Sweeps | COE within 10⁻² / 10⁻⁴ / 10⁻⁶ from sweep | SLSQP iterations | COE vs SAND | Design vs SAND |
 |---|---|---|---|---|---|---|
 | T13 | build, operation, economics | 948 | 130 / 522 / 941 | 42 865 | +2.8·10⁻⁷ | 9.1·10⁻⁶ |
 | T15 | economics, operation, build | 947 | 130 / 522 / 941 | 42 785 | +3.3·10⁻⁷ | 9.3·10⁻⁶ |
@@ -548,7 +548,7 @@ removed, and only the data's order is built. It consisted of:
 - an `order` argument;
 - the lag cuts;
 - a `Lagged` mint (FR-5), because the divertor solid-angle fraction is already cut with
-  `cx.Copy()` by AAO's closure inside operation, and a second cut needs a second name.
+  `cx.Copy()` by SAND's closure inside operation, and a second cut needs a second name.
 
 **Anderson acceleration (T20–T34).** `anderson.py`'s `AndersonCoordinator` hands
 `F(z) = G(z) − z` to `scipy.optimize.anderson`.
@@ -562,7 +562,7 @@ removed, and only the data's order is built. It consisted of:
   Anderson restarts from the last good point. It never fired.
 - *Defaults.* scipy's: history `M` 5, regularisation `w0` 0.01, `alpha` 1, no line search.
 
-| Run | Setting (else the defaults, w₀ 0.5) | Sweeps | COE within 10⁻² / 10⁻⁴ / 10⁻⁶ from sweep | SLSQP iterations | Loop (s) | COE vs AAO | Design vs AAO |
+| Run | Setting (else the defaults, w₀ 0.5) | Sweeps | COE within 10⁻² / 10⁻⁴ / 10⁻⁶ from sweep | SLSQP iterations | Loop (s) | COE vs SAND | Design vs SAND |
 |---|---|---|---|---|---|---|---|
 | T13 | no Anderson (reference) | 948 | 130 / 522 / 941 | 42 865 | 92 | +2.8·10⁻⁷ | 9.1·10⁻⁶ |
 | T20 | the defaults | 262 | 40 / 158 / 240 | 11 583 | 24 | −2.3·10⁻⁷ | 5.2·10⁻⁵ |
@@ -588,7 +588,7 @@ removed, and only the data's order is built. It consisted of:
    - *The best.* History 7 (T28): 199 sweeps, 8 936 SLSQP iterations and 22 s of loop,
      against T13's 948, 42 865 and 92 s, and the original defaults' 2336, 86 723 and
      174 s.
-   - *Its optimum.* COE within 5.5·10⁻⁸ of AAO's and the design within 1.5·10⁻⁵, the
+   - *Its optimum.* COE within 5.5·10⁻⁸ of SAND's and the design within 1.5·10⁻⁵, the
      closest of any run.
 2. **Only the number of sweeps falls.** A sweep costs the same, about 44 SLSQP iterations.
    Both the transient and the tail speed up: from COE 10⁻³ to 10⁻⁶ takes about 150 sweeps,
@@ -603,7 +603,7 @@ removed, and only the data's order is built. It consisted of:
      are closer to the noise of cold-started SLSQPs, and Anderson differences them.
    - *A line search (T24).* It spends sweeps on trial points.
    - *A plain warm-up (T22).* It only adds its sweeps.
-5. **Not Tosserams' algorithm.** The fixed point, and so the equivalence with AAO, is
+5. **Not Tosserams' algorithm.** The fixed point, and so the equivalence with SAND, is
    unchanged, but the coordination's step is no longer the method of multipliers alone.
    With Anderson the baseline departs from the paper as "Departures" now states.
 
@@ -613,7 +613,7 @@ removed, and only the data's order is built. It consisted of:
 - *Where it runs.*
   - `benchmark.py` builds it by default (`build_alc`), and so does `alc.py`
     (`--driver anderson`, the default). `--driver sweeps` gives `alc.Coordinator`.
-- *Checks.* AAO from its answer: 2 iterations to its own optimum (R11). The benchmark is
+- *Checks.* SAND from its answer: 2 iterations to its own optimum (R11). The benchmark is
   R12 (section 5).
 - *Not done, by decision.* Each discipline is still solved from the file's start in
   every sweep (FR-1). Near the answer that costs 11–20 iterations a solve, where the last
@@ -623,9 +623,9 @@ removed, and only the data's order is built. It consisted of:
 
 ## 8. Open points
 
-- **The equivalence check** (AAO started at ALC's answer) is part of
+- **The equivalence check** (SAND started at ALC's answer) is part of
   `python paper_tests/distributed_architectures/alc.py`. The baseline passes it (R11):
-  AAO takes 2 iterations from ALC's answer and stays at its own optimum. R8 passed it
+  SAND takes 2 iterations from ALC's answer and stays at its own optimum. R8 passed it
   for the earlier configuration, in 3 iterations.
 - **Not FR-12: a custom driver, now implemented.** An earlier version of this report
   asked for FR-12 to be extended. It does not need to be. FR-12 is a driver that steps
@@ -640,7 +640,7 @@ removed, and only the data's order is built. It consisted of:
   - On Helias both `dlamie` and `plasma_current` are exactly 0, so it is 0/0. `dlamie` is
     set only in PROCESS's tokamak physics routine (`Physics.run`), which a stellarator
     never calls; a stellarator has no plasma current.
-  - It is NaN identically in the MDA at the file's start and at AAO's optimum, so not an
+  - It is NaN identically in the MDA at the file's start and at SAND's optimum, so not an
     ALC effect. It is a reporting output: no constraint and not COE reads it.
   - PROCESS's own `outplas` is called by `Stellarator.run(output=True)` and computes the
     same expression; its `np.sqrt` makes it a NumPy float, so 0/0 gives NaN rather than

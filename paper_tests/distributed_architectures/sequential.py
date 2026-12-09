@@ -14,16 +14,16 @@ the run order is derived: magnet, then plasma, which reads the magnet's answer a
 given. Not equivalent to the file's problem: the magnet stage optimises its own
 objective, not COE.
 
-The recipe starts from the AAO base (`partition.base`) and follows the three steps of
+The recipe starts from the base problem (`partition.base`) and follows the three steps of
 jaxgraph's `examples/sellar_plans.py`, one op at a time; inside each stage it does what
-AAO's SAND does to the whole problem (the same cuts and closures, the coil solve
+SAND does to the whole problem (the same cuts and closures, the coil solve
 absorbed). A split whose two problems lie on one cycle is refused (`refused_split`).
 
 Re-implemented from `functional_process/architecture_examples/two_opt_driver` (removed
 in a62a1fac, last run 2026-09-16 at cottax a3e4c56). One change: the old `b_t >= 5 T`
 constraint node is the magnet stage's lower bound on `b_t`, the same feasible set.
 
-    python paper_tests/distributed_architectures/sequential.py [--bt-min 5.0] [--no-aao]
+    python paper_tests/distributed_architectures/sequential.py [--bt-min 5.0] [--no-sand]
 """
 
 from __future__ import annotations
@@ -81,14 +81,14 @@ def _with_lower(relations, x, lower):
 
 
 def recipe(b: C.Base, part: C.Partition, bt_min=BT_MIN) -> tuple:
-    """The sequential split as a recipe on the AAO base, in the Sellar plans' three steps.
+    """The sequential split as a recipe on the base problem, in the Sellar plans' three steps.
 
-    1. **Remove.** AAO's cuts of the cycles inside the plasma; `Opt` and the coil solve
+    1. **Remove.** SAND's cuts of the cycles inside the plasma; `Opt` and the coil solve
        undetermined, and `Opt` deleted (its relations are split between the stages).
     2. **Assemble.** The magnet stage (`Opt`'s bounds of its design, `b_t`'s lower one
        at `bt_min`, and the coil constraints) and its objective function, the plasma
        stage (`Opt`'s bounds of its design, the other constraints, `Opt`'s objective),
-       AAO's closures; the closures combined into the plasma, the coil solve into the
+       SAND's closures; the closures combined into the plasma, the coil solve into the
        magnet.
     3. **Add.** Each stage determined: its design and what was combined into it. Both
        at the root: the plasma reads the magnet's answer, so it runs after.
@@ -134,7 +134,7 @@ def recipe(b: C.Base, part: C.Partition, bt_min=BT_MIN) -> tuple:
 
 
 def plan(configuration, part, bt_min=BT_MIN) -> tuple:
-    """`(base model, plan, given)`: the AAO base, the recipe on it, and the values the
+    """`(base model, plan, given)`: the base problem, the recipe on it, and the values the
     recipe adds (the magnet stage's `b_t` bound)."""
     b = C.base(configuration)
     assert b.objective.place == C.MERIT and configuration.problem.minimise is CostOfElectricity
@@ -189,7 +189,7 @@ def refused_split(configuration):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--bt-min", type=float, default=BT_MIN)
-    ap.add_argument("--no-aao", action="store_true")
+    ap.add_argument("--no-sand", action="store_true")
     args = ap.parse_args(argv)
     configuration = C.load(C.CONFIGURATION)
     print(C.reach_table(configuration), "\n")
@@ -203,7 +203,7 @@ def main(argv=None):
           f"{len(part.crossing)} places cross magnet -> plasma, {len(part.back)} back\n")
 
     _, p, _ = plan(configuration, part, args.bt_min)
-    print("the recipe, on the AAO base:")
+    print("the recipe, on the base problem:")
     for op in p.ops:
         text = repr(op)
         print("  ", text if len(text) < 140 else text[:137] + "...")
@@ -221,9 +221,9 @@ def main(argv=None):
     print("\nthe split {b_t, rmajor, te, dene, hfact, f_alpha} | {tdmptf, fcutfsu}:",
           "scheduled -- unexpected" if refusal is None else f"refused:\n  {str(refusal)[:600]}")
 
-    if not args.no_aao:
-        ref = C.aao(configuration, optimiser=SlsqpDriver)
-        print(f"\nAAO (SAND, SLSQP): {ref['status']}, {ref['iterations']} iterations, COE {ref['objf']:.6f}")
+    if not args.no_sand:
+        ref = C.sand(configuration, optimiser=SlsqpDriver)
+        print(f"\nSAND (SLSQP): {ref['status']}, {ref['iterations']} iterations, COE {ref['objf']:.6f}")
         print(f"sequential: COE {result['coe']:.6f} ({100 * (result['coe'] / ref['objf'] - 1):+.2f} %)")
     return result
 

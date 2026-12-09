@@ -24,7 +24,7 @@ file's problem's, with `v` as the multipliers of its consistency constraints; th
 without convexity. Whether the iteration gets there is proven only for convex problems:
 here it is empirical.
 
-**The graph.** A recipe on the AAO base (`recipe`): the three disciplines, and over them
+**The graph.** A recipe on the base problem (`recipe`): the three disciplines, and over them
 the coordination problem, `Coordination`. It owns the copies the upstream disciplines
 read of the downstream ones, the multipliers `v`, the weights `w` and the last COE. It
 holds `copy = value`, `merit_seen = merit` and the consistency `c = 0`. The three
@@ -60,9 +60,9 @@ No derivative is taken through any optimiser: each subproblem differentiates its
 models in its own variables, the others' variables fixed, and the coordination takes
 none.
 
-    python paper_tests/distributed_architectures/alc.py [--no-aao]     # the baseline
+    python paper_tests/distributed_architectures/alc.py [--no-sand]     # the baseline
     python paper_tests/distributed_architectures/alc.py --driver sweeps [--max-sweeps 3000]
-        [--initial-weight 1] [--beta 2.2] [--inner-tolerance 1e-3] [--no-aao]
+        [--initial-weight 1] [--beta 2.2] [--inner-tolerance 1e-3] [--no-sand]
 """
 
 from __future__ import annotations
@@ -232,18 +232,18 @@ insert = C.insert
 
 
 def recipe(b: C.Base, d: C.Disciplines, cons: Consistency) -> tuple:
-    """ALC as a recipe on the AAO base, one op at a time and none composed of others, in
+    """ALC as a recipe on the base problem, one op at a time and none composed of others, in
     the three steps of jaxgraph's `examples/sellar_plans.py`:
 
     1. **Remove.** Every cut first, while `Opt` still determines the design: each
        reader of another discipline's quantity onto its own discipline's copy, then
-       AAO's own cuts of the cycles inside operation. Then `Opt` and the implicit
+       SAND's own cuts of the cycles inside operation. Then `Opt` and the implicit
        model's solve undetermined, and `Opt` deleted: its relations are split between
        the disciplines, which no op can do to a node in place (`partition.Base`).
     2. **Assemble.** Per discipline, in binding order, its problem (a condition node
        determining nothing: its objective, and `Opt`'s bounds of its design and its
        constraints, unchanged) and its objective function; the consistency at the end
-       of a sweep; AAO's closures. Then each requirement
+       of a sweep; SAND's closures. Then each requirement
        combined into the problem owning its variables: the closures into operation,
        the coil solve into build.
     3. **Add.** Each discipline determined (its design, the unknowns of what was
@@ -255,7 +255,7 @@ def recipe(b: C.Base, d: C.Disciplines, cons: Consistency) -> tuple:
        order does not matter here (`alc_report.md`, section 7), so only the data's is
        built.
 
-    Inside each discipline this is exactly what AAO's SAND does to the whole problem:
+    Inside each discipline this is exactly what SAND does to the whole problem:
     the same cuts, the same closures, the same solve absorbed."""
     links = d.links
     owner = {c.at: b.owner(d.nodes, c.at) for c in b.closures}
@@ -312,7 +312,7 @@ def recipe(b: C.Base, d: C.Disciplines, cons: Consistency) -> tuple:
 
 
 def plan(configuration, d, cons) -> tuple:
-    """`(base model, plan)`: the AAO base and the recipe on it."""
+    """`(base model, plan)`: the base problem and the recipe on it."""
     b = C.base(configuration)
     p = Plan(b.graph)
     for op in recipe(b, d, cons):
@@ -547,7 +547,7 @@ def main(argv=None):
     ap.add_argument("--gamma", type=float, default=GAMMA)
     ap.add_argument("--initial-weight", type=float, default=None,
                     help="default: 0.5 with anderson, 1 with sweeps")
-    ap.add_argument("--no-aao", action="store_true")
+    ap.add_argument("--no-sand", action="store_true")
     args = ap.parse_args(argv)
     coordinator, weight = None, INITIAL_WEIGHT
     if args.driver == "anderson":
@@ -582,17 +582,17 @@ def main(argv=None):
     worst = np.argsort(-np.abs(result["c"]))[:5]
     print("  largest inconsistencies:", [(C.short(result["consistency"].values[j]),
                                           f"{result['c'][j]:+.1e}") for j in worst])
-    if not args.no_aao:
-        ref = C.aao(configuration)
-        print(f"\nAAO (SAND) from the file's start: {ref['status']}, {ref['iterations']} "
+    if not args.no_sand:
+        ref = C.sand(configuration)
+        print(f"\nSAND from the file's start: {ref['status']}, {ref['iterations']} "
               f"iterations, COE {ref['objf']:.7f}")
         print(f"ALC: COE {result['coe']:.7f} ({result['coe'] / ref['objf'] - 1:+.2e} relative)")
         start = {x: C.number(result["out"], x) for x in result["disciplines"].design}
-        there = C.aao(configuration, start=start)
-        print(f"AAO (SAND) from ALC's answer: {there['status']}, {there['iterations']} "
+        there = C.sand(configuration, start=start)
+        print(f"SAND from ALC's answer: {there['status']}, {there['iterations']} "
               f"iterations, COE {there['objf']:.7f}: ALC's answer is "
-              f"{'AAO' if abs(there['objf'] / result['coe'] - 1) < 1e-6 else 'not AAO'}'s minimum")
-        result["aao"], result["aao_from_alc"] = ref, there
+              f"{'SAND' if abs(there['objf'] / result['coe'] - 1) < 1e-6 else 'not SAND'}'s minimum")
+        result["sand"], result["sand_from_alc"] = ref, there
     return result
 
 

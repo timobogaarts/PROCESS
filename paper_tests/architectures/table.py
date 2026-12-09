@@ -23,6 +23,7 @@ not printed.
 from __future__ import annotations
 
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -47,7 +48,7 @@ def machine_row(name, columns, last_rule=True):
     return cell + " &" * (columns - 2) + r" \multicolumn{1}{r@{\hspace{8.2pt}}}{} & \\"
 
 
-PAPER = Path.home() / "graph_paper" / "listings" / "process_cases"
+PAPER = Path(os.environ.get("GRAPH_PAPER", Path.home() / "graph_paper")) / "listings" / "process_cases"
 """Where `--paper` puts the two tabulars the paper `\\input`s."""
 PAPER_NAMES = {"table.tex": "architectures_table.tex", "table_batched.tex": "architectures_batched.tex",
                "table_openmdao.tex": "architectures_openmdao.tex"}

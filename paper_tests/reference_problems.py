@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import os
 import re
 from pathlib import Path
 
@@ -45,7 +46,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CONFIGURATIONS = ROOT / "functional_process" / "configurations"
 DATA_STRUCTURE = ROOT / "process" / "data_structure"
 OUT = Path(__file__).resolve().parent / "out"
-PAPER = Path.home() / "graph_paper" / "listings" / "process_cases"
+PAPER = Path(os.environ.get("GRAPH_PAPER", Path.home() / "graph_paper")) / "listings" / "process_cases"
 """Where `--paper` puts the `.tex`: the paper `\\input`s it from its appendix."""
 
 CONSTRAINT_LABELS = [" ".join(s.split()) for s in NumericsData().lablcc]

@@ -1,12 +1,12 @@
-"""AAO, the sequential split and ALC on Helias, side by side: the optimum each finds and
+"""SAND, the sequential split and ALC on Helias, side by side: the optimum each finds and
 what it costs, with only the architecture changed.
 
 What is the same in every case:
 
-- **The problem.** Every case is a recipe on the AAO base (`partition.base`:
-  `problem_model`, the file's problem at `Opt`). AAO is cottax's `SAND` on it; the
+- **The problem.** Every case is a recipe on the base problem (`partition.base`:
+  `problem_model`, the file's problem at `Opt`). SAND is cottax's `SAND` on it; the
   sequential split and ALC are primitive-op recipes on it that do inside each of their
-  problems what AAO's SAND does to the whole (the same two cuts and closures, the coil
+  problems what SAND does to the whole (the same two cuts and closures, the coil
   solve absorbed).
 - **The start.** The file's design; every coupling copy from the MDA at it.
 - **The optimiser.** SLSQP (`SlsqpDriver`) for every optimisation problem, at its
@@ -14,7 +14,7 @@ What is the same in every case:
   coupling conditions scaled by the MDA (`study.condition_scale`). VMCON is not used:
   ALC's unbounded copies take it to a non-finite model (`alc_report.md`, change 1).
 
-What differs is the architecture: one problem (AAO), two in sequence with the magnet
+What differs is the architecture: one problem (SAND), two in sequence with the magnet
 stage on its own objective and `b_t >= 5` (sequential, not equivalent), three coordinated
 by ALC (equivalent at its fixed point). ALC is the paper baseline: `anderson.py`'s
 Anderson coordination at scipy's defaults, every weight 0.5 (`alc_report.md` section 7).
@@ -34,7 +34,7 @@ run. Counts:
 Writes `out/benchmark.csv` (one row per case), `out/benchmark_problems.csv` (one per
 problem) and `out/benchmark.md` (the tables). Run with `run_benchmark.sh`, or
 
-    python paper_tests/distributed_architectures/benchmark.py [--runs 5] [--cases aao sequential alc]
+    python paper_tests/distributed_architectures/benchmark.py [--runs 5] [--cases sand sequential alc]
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ OPTIMISER = SlsqpDriver
 # ---------------------------------------------------------------- the cases, built
 
 
-def build_aao(configuration) -> dict:
+def build_sand(configuration) -> dict:
     a = C.study.assemble(configuration, "SAND", optimiser=OPTIMISER)
     return {"graph": a.graph, "inputs": a.inputs, "traces": {C.TOP: a.trace},
             "problems": {"Opt": C.TOP}, "log": None}
@@ -98,7 +98,7 @@ def build_alc(configuration, initial_weight=anderson.INITIAL_WEIGHT,
             "problems": {k: A.PROBLEM[k] for k in C.DISCIPLINES}, "log": log}
 
 
-CASES = {"aao": ("AAO (SAND)", build_aao), "sequential": ("sequential", build_sequential),
+CASES = {"sand": ("SAND", build_sand), "sequential": ("sequential", build_sequential),
          "alc": ("ALC", build_alc)}
 
 
@@ -190,10 +190,10 @@ def provenance() -> dict:
 
 def write(rows, runs) -> None:
     OUT.mkdir(exist_ok=True)
-    ref = next((r["coe"] for r in rows if r["case"] == "aao"), None)
+    ref = next((r["coe"] for r in rows if r["case"] == "sand"), None)
     with open(OUT / "benchmark.csv", "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["case", "coe", "coe_vs_aao", "max_violation", "sweeps", "multiplier_updates",
+        w.writerow(["case", "coe", "coe_vs_sand", "max_violation", "sweeps", "multiplier_updates",
                     "solves", "iterations", "failed_solves", "build_s", "cold_s",
                     "warm_mean_s", "warm_std_s", "runs", *rows[0]["design"]])
         for r in rows:
@@ -213,7 +213,7 @@ def write(rows, runs) -> None:
                 w.writerow([r["case"], name, x["solves"], x["iterations"],
                             f"{x['iterations'] / max(x['solves'], 1):.1f}", x["failed"]])
     prov = provenance()
-    lines = [f"# AAO, sequential and ALC on Helias", "",
+    lines = [f"# SAND, sequential and ALC on Helias", "",
              f"{prov['date']} on `{prov['host']}`; PROCESS `{prov['process']}`, cottax "
              f"`{prov['cottax']}`; jax {prov['jax']}, scipy {prov['scipy']}, Python "
              f"{prov['python']}; `OMP_NUM_THREADS` {prov['threads']}. Every optimisation "
@@ -226,10 +226,10 @@ def write(rows, runs) -> None:
              f"no inner loop, with Anderson mixing of the sweeps; the weights are never "
              f"raised (β = 1); and the stopping test is on the copies' movement where the "
              f"paper's is on `c`'s; see `alc_report.md`.", "",
-             "| Case | COE | vs AAO | Max violation | Overarching loop | Sub-optimiser iterations (solves) | Cold (s) | Warm (s) |",
+             "| Case | COE | vs SAND | Max violation | Overarching loop | Sub-optimiser iterations (solves) | Cold (s) | Warm (s) |",
              "|---|---|---|---|---|---|---|---|"]
     for r in rows:
-        vs = "—" if ref is None or r["case"] == "aao" else f"{r['coe'] / ref - 1:+.2e}"
+        vs = "—" if ref is None or r["case"] == "sand" else f"{r['coe'] / ref - 1:+.2e}"
         loop = "—" if r["sweeps"] is None else f"{r['sweeps']} sweeps, {r['updates']} multiplier updates"
         subs = "; ".join(f"{n} {x['iterations']} ({x['solves']})" + (f", {x['failed']} failed" if x["failed"] else "")
                          for n, x in r["problems"].items())

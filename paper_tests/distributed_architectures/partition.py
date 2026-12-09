@@ -1,10 +1,10 @@
 """What the sequential split and ALC share: the Helias problem partitioned (by reach for
 the sequential split, by design context into build, operation and economics for ALC),
-the AAO base every recipe starts from, and several problems driven and valued as
+the base problem every recipe starts from, and several problems driven and valued as
 `study` drives and values its one top.
 
 Nothing here decides an architecture. `partition` and `disciplines` read the graph;
-`base` reads AAO's declared problem and AAO's own recipe on it; `drive`, `values` and
+`base` reads the declared problem and SAND's own recipe on it; `drive`, `values` and
 `report` are `study.block_plan`, `study.block_values` and `study.answer` for several tops.
 
 Run from `PROCESS/` with
@@ -351,7 +351,7 @@ def constant_links(configuration, cold=None, step=0.01) -> dict:
 
 @dataclasses.dataclass(frozen=True)
 class Base:
-    """The file's problem as AAO declares it (`problem.problem_model`: the machine, every
+    """The file's problem as declared (`problem.problem_model`: the machine, every
     constraint body, the merit, and `Opt` over all eight variables), read for the
     distributed recipes.
 
@@ -359,7 +359,7 @@ class Base:
     own, which a plan combines into the problem that owns its variables. This one holds
     them all inside `Opt`, and no op splits a condition node; so a recipe deletes `Opt`
     and inserts each of its problems with its share of `Opt`'s relations, taken from
-    here unchanged. What SAND does inside a problem is taken from AAO's own recipe
+    here unchanged. What a recipe does inside each problem is taken from SAND's own recipe
     (`cx.absolute.sand` on this base): the same cuts and closures, and the implicit
     models' solves combined in."""
 
@@ -375,9 +375,9 @@ class Base:
     parameters: tuple
     """`Opt`'s parameters: what its bounds are read from."""
     closures: tuple
-    """AAO's `FixedPointCut`s, in order: the cycles on the optimiser's cycle."""
+    """SAND's `FixedPointCut`s, in order: the cycles on the optimiser's cycle."""
     solves: tuple
-    """The implicit models' solves AAO combines into `Opt`."""
+    """The implicit models' solves SAND combines into `Opt`."""
 
     @property
     def graph(self):
@@ -436,11 +436,11 @@ def condition(objective=None, relations=(), parameters=()):
     `objective` (if any), holding `relations` over `parameters`."""
     objectives = () if objective is None else (cx.Objective(objective, cx.Min),)
     return ConditionalNode(cx.RelationalCondition(relations=tuple(relations), objectives=objectives,
-                                                  unknowns=(), parameters=tuple(parameters)))
+                                                  owns_inside=(), reads_outside=tuple(parameters)))
 
 
 def requirement_of(closure):
-    """AAO's closure of a `FixedPointCut` (`^copy.x = x` per cut), determining nothing:
+    """SAND's closure of a `FixedPointCut` (`^copy.x = x` per cut), determining nothing:
     the `Insert` that, after its `Cut`s, closes the loop, to be combined into the
     problem that owns its copies."""
     return condition(relations=closure.definition.condition.relations)
@@ -585,9 +585,9 @@ def number(out, place) -> float:
     return float(np.asarray(out[place]))
 
 
-def aao(configuration, cold=None, start=None, optimiser=VmconDriver) -> dict:
-    """The file's own problem under SAND (the base and AAO's recipe), solved by
-    `optimiser` (the pin's VMCON by default): the AAO reference; from `start`
+def sand(configuration, cold=None, start=None, optimiser=VmconDriver) -> dict:
+    """The file's own problem under SAND (the base and SAND's recipe), solved by
+    `optimiser` (the pin's VMCON by default): the SAND reference; from `start`
     (`{design variable: value}`) where given, else the file's start."""
     state = None if start is None else state_with(configuration, start)
     return study.study(configuration, "SAND", cold, state=state, optimiser=optimiser)
@@ -605,7 +605,7 @@ def state_with(configuration, values) -> object:
 
 
 __all__ = [
-    "CONFIGURATION", "MAGNET_CONSTRAINTS", "MERIT", "TOP", "Partition", "aao", "cid",
+    "CONFIGURATION", "MAGNET_CONSTRAINTS", "MERIT", "TOP", "Partition", "sand", "cid",
     "drive", "held", "jnp", "load", "mda_env", "node", "number", "partition", "problem_model",
     "reach_table", "report", "short", "timed", "values",
 ]

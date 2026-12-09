@@ -1,9 +1,9 @@
 # paper_tests/distributed_architectures
 
 Distributed architectures on `stellarator_helias`, each a recipe of primitive graph
-operations on the same base as AAO: the file's problem as `problem_model` declares it.
+operations on the same base as SAND: the file's problem as `problem_model` declares it.
 They follow the three steps of jaxgraph's `examples/sellar_plans.py` (remove, assemble,
-add). Inside each of their problems they do what AAO's SAND does to the whole problem:
+add). Inside each of their problems they do what SAND does to the whole problem:
 the same cuts and closures, and the coil's implicit solve absorbed.
 
 - **Sequential**: a magnet stage (`b_t`, `rmajor`, `tdmptf`, `fcutfsu`; the coil
@@ -30,7 +30,7 @@ its plasma stage is ALC's operation and economics together.
 | | **Build** | **Operation** | **Economics** |
 |---|---|---|---|
 | Iteration variables | `b_plasma_toroidal_on_axis` (b_t), `rmajor`, `t_tf_superconductor_quench` (tdmptf), `f_a_tf_turn_cable_copper` (fcutfsu) | `temp_plasma_electron_vol_avg_kev` (te), `nd_plasma_electrons_vol_avg` (dene), `hfact`, `f_nd_alpha_thermal_electron` (f_alpha) | none |
-| Internal unknowns (absorbed as AAO does) | `wp_width_r_min`, the coil cross-section's implicit model | 3 coupling states of the plasma: fuel and total ion density, divertor solid-angle fraction | none |
+| Internal unknowns (absorbed as SAND does) | `wp_width_r_min`, the coil cross-section's implicit model | 3 coupling states of the plasma: fuel and total ion density, divertor solid-angle fraction | none |
 | Constraints | c32 conduit stress, c34 dump voltage, c35 winding-pack current density against quench protection, c65 vessel stress at quench, c82 coil toroidal gap, c83 radial build | c2 power balance (=), c8 neutron wall load, c17 radiation fraction, c18 divertor heat load, c24 beta, c62 alpha confinement ratio, c67 radiation wall load | c16 net electric output (=) |
 | Objective, ALC | none: only the price of disagreeing with the others | none: only the price of disagreeing with the others | COE, at its own copies |
 | Objective, sequential | figure of merit 1, `0.2 rmajor`, with `b_t ≥ 5` (magnet stage) | COE (plasma stage, with economics) | COE (plasma stage, with operation) |
@@ -67,7 +67,7 @@ its plasma stage is ALC's operation and economics together.
 - **Build** (magnet stage): `.stellarator.build`; `.stellarator.coils.`
   `coil_coil_toroidal_gap`, `coil_cross_sectional_area`, `coil_current`,
   `coil_radial_thickness`, `coil_toroidal_thickness`, `coils_mass` (between),
-  `coils_summary_variables`, `intersect` (its implicit solve absorbed into the problem, as in AAO), `len_tf_coil`
+  `coils_summary_variables`, `intersect` (its implicit solve absorbed into the problem, as in SAND), `len_tf_coil`
   (between), `max_force_density`, `maximum_stress`, `quench_protection`,
   `stored_magnetic_energy`, `tf_cryo_area` (between), `winding_pack_intersect_inputs`,
   `winding_pack_total_size_post`, `z_tf_inside_half` (between);
@@ -112,7 +112,7 @@ the magnet's answer.
 
 ## ALC in plain terms
 
-PROCESS solves this machine with one optimiser. VMCON (here SLSQP, as AAO) moves all
+PROCESS solves this machine with one optimiser. VMCON (here SLSQP, as SAND) moves all
 eight iteration variables at once. Every iteration, every model is evaluated, and every
 constraint and the figure of merit are checked. Everything sees everything else's
 current values.
@@ -152,10 +152,10 @@ constraints. What makes this work:
   stopped moving. Each price is then the marginal value of its quantity to COE: how much
   COE would gain if, say, the coil mass could be 1 % lower. The three teams' optimality
   conditions together are then exactly those of PROCESS's single problem. That holds even
-  though the problem is not convex. Here the answer is AAO's optimum: AAO started at
+  though the problem is not convex. Here the answer is SAND's optimum: SAND started at
   ALC's answer stays there.
 - **What it costs, and what it buys.** 262 sweeps, about 790 small optimisations and
-  about 23 s on a laptop, against AAO's one 16-iteration solve in 0.07 s. In exchange, no team ever needs another team's
+  about 23 s on a laptop, against SAND's one 16-iteration solve in 0.07 s. In exchange, no team ever needs another team's
   models, variables or constraints, only the numbers that cross between them. So each
   could be a different code, solver or group of people.
 
@@ -168,10 +168,10 @@ ends up 4.4 % higher.
 
 | file | writes to `out/` | what |
 |---|---|---|
-| `partition.py` | -- | the reach partition (sequential), the build/operation/economics assignment (ALC), the AAO base every recipe starts from (`base`), and several problems driven and valued as `study` drives and values one |
+| `partition.py` | -- | the reach partition (sequential), the build/operation/economics assignment (ALC), the base problem every recipe starts from (`base`), and several problems driven and valued as `study` drives and values one |
 | `sequential.py` | -- | the sequential recipe; run alone, its result and the refusal of a split whose problems share a cycle |
-| `alc.py` | -- | the ALC recipe, its coordination driver, and a run checked against AAO (AAO started at ALC's answer) |
-| `benchmark.py` | `benchmark.{csv,md}`, `benchmark_problems.csv` | AAO, sequential and ALC side by side: optimum, constraint violation, overarching-loop and per-problem iterations, cold and warm time (mean of `--runs`) |
+| `alc.py` | -- | the ALC recipe, its coordination driver, and a run checked against SAND (SAND started at ALC's answer) |
+| `benchmark.py` | `benchmark.{csv,md}`, `benchmark_problems.csv` | SAND, sequential and ALC side by side: optimum, constraint violation, overarching-loop and per-problem iterations, cold and warm time (mean of `--runs`) |
 | `anderson.py` | -- | ALC's coordination by `scipy.optimize.anderson` on the sweep map, a host callback as `SlsqpDriver` wraps scipy's SLSQP (`AndersonCoordinator`) |
 | `run_benchmark.sh` | `benchmark.log` (`alc.log`) | `benchmark.py` (`SCRIPT=alc`: `alc.py`) with the environment pinned (single-threaded BLAS, as the Snellius jobs) |
 | `dsm.py` | `stellarator_helias_{sequential,alc}.html` | the XDSM and N2 of a case, cottax's interactive page |
@@ -181,7 +181,7 @@ ends up 4.4 % higher.
 cd ~/projects/functional_PROCESS/PROCESS
 export COTTAX=<cottax>/src                  # see below
 paper_tests/distributed_architectures/run_benchmark.sh --runs 5     # ~4 min on one CPU, ALC most of it
-SCRIPT=alc paper_tests/distributed_architectures/run_benchmark.sh   # ALC alone, with the AAO checks
+SCRIPT=alc paper_tests/distributed_architectures/run_benchmark.sh   # ALC alone, with the SAND checks
 ```
 
 **cottax.** The results so far (R9–R12, T1–T34) used cottax's old

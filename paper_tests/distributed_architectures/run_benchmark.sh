@@ -1,11 +1,11 @@
 #!/bin/bash
-# AAO, sequential and ALC on Helias, one process, cases one after the other (benchmark.py):
+# SAND, sequential and ALC on Helias, one process, cases one after the other (benchmark.py):
 # `--runs` warm solves of each after its cold one. ALC is ~25 s a run on one CPU, so the
 # default (5 runs) takes ~4 min. Everything is logged to out/benchmark.log.
 #
-#   paper_tests/distributed_architectures/run_benchmark.sh [--runs 5] [--cases aao sequential alc]
+#   paper_tests/distributed_architectures/run_benchmark.sh [--runs 5] [--cases sand sequential alc]
 #   PY=... COTTAX=... paper_tests/distributed_architectures/run_benchmark.sh
-#   SCRIPT=alc paper_tests/distributed_architectures/run_benchmark.sh   # alc.py, with the AAO checks
+#   SCRIPT=alc paper_tests/distributed_architectures/run_benchmark.sh   # alc.py, with the SAND checks
 set -u
 PY=${PY:-~/anaconda3/envs/func_PROCESS_env/bin/python}
 COTTAX=${COTTAX:-~/projects/jaxgraph/src}
