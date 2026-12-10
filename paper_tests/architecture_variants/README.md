@@ -73,6 +73,14 @@ table's MDF SLSQP objective on that machine; for a root find, converged and the
 unknowns within `1e-3` of the variant's own answer from the file's start. Every
 start's objective, residuals, start and answer are in its csv.
 
+The paper's variants table prints the converged rate instead, `starts_converged /
+starts_valid` (`table.py`'s `converged_rate`): any optimum SLSQP converges to counts.
+It differs from `success_rate` only on `st_regression`, where 7-10% of the starts on every
+variant converge to a second, lower optimum (-16.833 against -16.589) and a few more to
+scattered objectives after long runs, and on `stellarator_helias`, where a few stop at
+1.220 against 1.218. No rerun is needed for it: `converged` is SLSQP's own verdict, in
+every start's row.
+
 ## SLSQP's exit, and the inner work
 
 `exit_code` / `exit_message` are scipy's SLSQP exit mode (`SlsqpDriver` reports

@@ -5,10 +5,11 @@ PROCESS's own run beside them.
 
 Writes `out/table.tex` (a booktabs `tabular` for `\\input`) and prints it. Columns:
 
-    arm | n, equalities, inequalities, block nodes | VMCON it, SLSQP it
-        | eval ms, jac ms, VMCON warm s, SLSQP warm s | objective
+    arm | n, equalities, inequalities, block nodes | VMCON it, SLSQP it, objective
+        | eval, jac, VMCON warm, its model time, SLSQP warm, its model time (all ms)
 
-under one row per machine naming it,
+under one row per machine naming it, with the iterations (the objective among them)
+and the times each under a spanning head.
 
 `eval` and `jac` are in-program (`serial_us`, `serial_jacobian_us`: no dispatch in
 them). PROCESS's row per machine: its idempotence loop under `eval` (what it pays per
@@ -36,16 +37,12 @@ SHORT = {"stellarator_helias": "helias", "helias_5b": "helias-5b", "large_tokama
 """Short names for the side tables (scaling, OpenMDAO) that the paper does not print."""
 
 
-def machine_row(name, columns, last_rule=True):
+def machine_row(name, columns):
     """The machine's own name -- the configuration's, as the paper's figures print it --
     in the first column, over its arms: that column is as wide as the longest name, and
     the rules between the groups run through the row unbroken."""
     cell = rf"\rule{{0pt}}{{2.4ex}}\texttt{{{name.replace('_', chr(92) + '_')}}}"
-    if last_rule:
-        return cell + " &" * (columns - 1) + r" \\"
-    # No rule before the last column (a root find has no objective): the column before
-    # it takes plain space of the rule's width instead, as `main`'s `no_answer` does.
-    return cell + " &" * (columns - 2) + r" \multicolumn{1}{r@{\hspace{8.2pt}}}{} & \\"
+    return cell + " &" * (columns - 1) + r" \\"
 
 
 PAPER = Path(os.environ.get("GRAPH_PAPER", Path.home() / "graph_paper")) / "listings" / "process_cases"
@@ -53,14 +50,22 @@ PAPER = Path(os.environ.get("GRAPH_PAPER", Path.home() / "graph_paper")) / "list
 PAPER_NAMES = {"table.tex": "architectures_table.tex", "table_batched.tex": "architectures_batched.tex",
                "table_openmdao.tex": "architectures_openmdao.tex"}
 
-IDF_IS_SAND = {"large_tokamak_nof", "low_aspect_ratio_DEMO", "st_regression"}
+IDF_IS_SAND = {"helias_5b", "large_tokamak_nof", "low_aspect_ratio_DEMO", "st_regression"}
 """Machines whose IDF and SAND assemble to the same problem (same unknowns, nodes and
-schedule; checked 2026-09-23 on cottax 078fb9f): no implicit model, so IDF has no
-discipline solve to keep local. The tables print the SAND row only."""
+schedule; checked 2026-09-23 on cottax 078fb9f): no implicit model on the optimiser's
+cycle (`helias_5b`'s coil root find lies upstream of it, solved once), so IDF has no
+discipline solve to keep local. The tables print one row, the IDF arm's, named IDF: no
+implicit model is in the optimiser. The SAND arm's rows agree with it in everything but
+timing noise (`../architecture_variants/structure.py` checks the graphs are equal)."""
+
+EVALUATIONS = False
+"""Whether the architecture table prints the evaluation scenarios (the root finds) below
+the optimisations. Off, their block is still written, every line commented out (`% `):
+set this to bring it back."""
 
 
 def shown(name, arm):
-    return arm != "MDA" and not (arm == "IDF" and name in IDF_IS_SAND)
+    return arm != "MDA" and not (arm == "SAND" and name in IDF_IS_SAND)
 
 
 def by(rows, *keys):
@@ -120,28 +125,28 @@ def main():
     solves = {opt: by(bench.read(f"solve_{args.scheme}_{opt}"), "configuration", "arm") for opt in bench.OPTIMISERS}
     native = by(bench.read("native"), "configuration")
 
-    # Four groups, ruled apart: the problem (sizes), the iterations each driver took,
-    # the times, the answer. `booktabs` rules and `|` do not meet cleanly, so the
-    # separator is a hairline with its own padding, and the rules lose their gaps.
+    # Three groups, ruled apart: the problem (sizes), the iterations each driver took
+    # with the answer they reached, the times. `booktabs` rules and `|` do not meet
+    # cleanly, so the separator is a hairline with its own padding, and the rules lose
+    # their gaps.
     bar = r"@{\hspace{4pt}\vrule width 0.2pt\hspace{4pt}}"
-    # The first rule, between the names and the numbers, heavier than the three
+    # The first rule, between the names and the numbers, heavier than the two
     # between the number groups.
     first = r"@{\hspace{6pt}\vrule width 0.8pt\hspace{6pt}}"
     # The times group: the model's cost per call (eval, jac, in-program), then each
     # driver's warm solve beside the **model time** inside it -- the seconds in the model
     # calls it made (`solve.py`'s `model_s`, `native.py`'s for PROCESS). The rest of the
     # solve is the optimiser's: its loop, VMCON's QP, the preparation of the start.
-    def header(arm, iterations, times, answer=True):
-        last = "model & $f^*$" if answer else no_answer("model")
-        return (rf"\rule{{0pt}}{{2.4ex}}{arm} arm & $n$ & $m_\mathrm{{eq}}$ & $m_\mathrm{{ineq}}$ & nodes"
-                rf" & {iterations[0]} it & {iterations[1]} & eval (ms) & jac (ms)"
-                rf" & {times[0]} (ms) & model & {times[1]} (ms) & {last} \\[0.3ex]")
-
-    def no_answer(cell):
-        """The last time column where there is no objective: the rule before `f^*` is
-        that column's right edge, so it is replaced by plain space of the same width
-        (4 + 0.2 + 4 pt) and the empty `f^*` cell stands unruled."""
-        return rf"\multicolumn{{1}}{{r@{{\hspace{{8.2pt}}}}}}{{{cell}}} &"
+    # `spans` puts the row naming the iteration (with `f^*`) and time groups above the
+    # heads (the first block's only; the root finds' heads stand under it).
+    def header(kind, drivers, spans=False):
+        a, b = drivers
+        heads = (rf"{kind} scenario & $n$ & $m_\mathrm{{eq}}$ & $m_\mathrm{{ineq}}$ & nodes"
+                 rf" & {a} & {b} & $f^*$ & eval & jac & {a} & model & {b} & model \\[0.3ex]")
+        if not spans:
+            return [r"\rule{0pt}{2.4ex}" + heads]
+        return [r"\rule{0pt}{2.4ex} & & & & & \multicolumn{3}{c" + bar + r"}{iterations}"
+                r" & \multicolumn{6}{c}{wall time (ms)} \\", heads]
 
     def model(row):
         """The seconds a solve spent inside its model calls, in ms; `--` where they were
@@ -156,9 +161,9 @@ def main():
     columns = 14
     lines = [
         r"\setlength{\aboverulesep}{0pt}\setlength{\belowrulesep}{0pt}",
-        r"\begin{tabular}{l" + first + "rrrr" + bar + "rr" + bar + "rrrrrr" + bar + "r}",
+        r"\begin{tabular}{l" + first + "rrrr" + bar + "rrr" + bar + "rrrrrr}",
         r"\toprule",
-        header("Optimization", ("VMCON", "SLSQP it"), ("VMCON", "SLSQP")),
+        *header("Optimisation", ("VMCON", "SLSQP"), spans=True),
     ]
     for name in [n for n in bench.NAMES if (n, "MDF") in structure and not root_find(n)]:
         lines += [r"\midrule", machine_row(name, columns)]
@@ -166,14 +171,14 @@ def main():
             st, it = structure[(name, arm)], iteration[(name, arm)]
             v, s = solves["vmcon"].get((name, arm)), solves["slsqp"].get((name, arm))
             lines.append(" & ".join([
-                f"cottax {arm}",
+                f"PROCESSAX {arm}",
                 st["unknowns"], st["equalities"], st["inequalities"], it["block_nodes"],
                 marked(v), marked(s),
+                fixed((v or s or {}).get("objf"), 4),
                 fixed(1e-3 * float(it["serial_us"])),
                 fixed(1e-3 * float(it.get("serial_jacobian_us", "nan"))),
                 ms(v["warm_s"]) if v else "--", model(v),
                 ms(s["warm_s"]) if s else "--", model(s),
-                fixed((v or s or {}).get("objf"), 4),
             ]) + r" \\")
         p = native.get((name,))
         if p is not None:
@@ -182,45 +187,48 @@ def main():
                 "PROCESS",
                 p["design"], mdf["equalities"], mdf["inequalities"], "--",
                 f"\\checkmark\\ {p['iterations']}", "--",
+                fixed(p["objf"], 4),
                 fixed(p["loop_ms"]), fixed(p["gradient_ms"]),
                 ms(p["solve_s"]), model(p), "--", "--",
-                fixed(p["objf"], 4),
-            ]) + r" \\[0.3ex]")
+            ]) + r" \\")
 
     # The root finds (`i_process_run_mode = -2`) under their own header: neither side
     # runs an optimiser. The port's MDF states the root find in the graph and a Newton
     # (optimistix) answers it, whichever optimiser the study holds; PROCESS hands it
-    # to `fsolve`, MINPACK's hybrid Powell. Its column is headed "it" like the others,
-    # but what it holds is function evaluations -- its difference Jacobian's columns
-    # included -- since MINPACK reports no iterations: the caption has to say so. The
-    # Newton runs inside the compiled schedule, with no host-side model calls to count:
-    # no model time there.
+    # to `fsolve`, MINPACK's hybrid Powell. Its column stands under "iterations" like
+    # the others, but what it holds is function evaluations -- its difference Jacobian's
+    # columns included -- since MINPACK reports no iterations: the caption has to say so.
+    # The Newton runs inside the compiled schedule, with no host-side model calls to
+    # count: no model time there. A root find has no objective: `--` under `f^*`.
+    # The block is written whole either way and commented out unless `EVALUATIONS`.
     roots = [n for n in bench.NAMES if (n, "MDF") in structure and root_find(n)]
+    evaluation = []
     if roots:
-        lines += [r"\midrule\midrule", header("Evaluation", ("Newton", "Powell it"), ("Newton", "Powell"), answer=False)]
+        evaluation += [r"\midrule\midrule", *header("Evaluation", ("Newton", "Powell"))]
     for name in roots:
-        lines += [r"\midrule", machine_row(name, columns, last_rule=False)]
+        evaluation += [r"\midrule", machine_row(name, columns)]
         st, it = structure[(name, "MDF")], iteration[(name, "MDF")]
         v = solves["vmcon"].get((name, "MDF"))
-        lines.append(" & ".join([
-            "cottax MDF",
+        evaluation.append(" & ".join([
+            "PROCESSAX MDF",
             st["unknowns"], st["equalities"], st["inequalities"], it["block_nodes"],
-            marked(v), "--",
+            marked(v), "--", "--",
             fixed(1e-3 * float(it["serial_us"])),
             fixed(1e-3 * float(it.get("serial_jacobian_us", "nan"))),
-            ms(v["warm_s"]) if v else "--", "--", "--",
-        ]) + " & " + no_answer("--") + r" \\")
+            ms(v["warm_s"]) if v else "--", "--", "--", "--",
+        ]) + r" \\")
         p = native.get((name,))
         if p is not None:
             evaluations = p.get("fsolve_evaluations")
             solved = evaluations and float(p["max_eq"]) < 1e-6
-            lines.append(" & ".join([
+            evaluation.append(" & ".join([
                 "PROCESS",
                 p["design"], st["equalities"], st["inequalities"], "--",
-                "--", f"\\checkmark\\ {evaluations}" if solved else (evaluations or "--"),
+                "--", f"\\checkmark\\ {evaluations}" if solved else (evaluations or "--"), "--",
                 fixed(p["loop_ms"]), fixed(p["gradient_ms"]),
-                "--", "--", ms(p["solve_s"]),
-            ]) + " & " + no_answer(model(p)) + r" \\[0.3ex]")
+                "--", "--", ms(p["solve_s"]), model(p),
+            ]) + r" \\")
+    lines += evaluation if EVALUATIONS else [f"% {line}" for line in evaluation]
     lines += [r"\bottomrule", r"\end{tabular}"]
     text = "\n".join(lines) + "\n"
     write_table("table.tex", text, args)
