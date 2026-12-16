@@ -1,4 +1,4 @@
-"""The paper's `tabular` of SAND, the sequential split and ALC, from `benchmark.py`'s rows.
+"""The paper's `tabular` of the distributed architectures (`chain.py`), from `benchmark.py`'s rows.
 
 Reads `out/benchmark.csv` (one row per case) and `out/benchmark_problems.csv` (one per
 problem), writes `out/table.tex` (a booktabs `tabular` for `\\input`) and prints it, as
@@ -13,8 +13,9 @@ with its own solves and iterations. Columns:
   overarching loop.
 - **SLSQP solves**: solves, iterations, iterations per solve (per problem only) and
   solves SLSQP did not report as converged.
-- **answer**: COE, its relative difference to SAND's and the largest constraint
-  violation, from the case's first run.
+- **answer**: COE, its relative difference to SAND's, the major radius `R_0` (the
+  magnet's own objective is `0.2 R_0`) and the largest constraint violation, from the
+  case's first run.
 - **wall time (s)**: building the graph, the first solve (cold, compilation included)
   and the mean of the warm solves.
 
@@ -39,12 +40,14 @@ PAPER = Path(os.environ.get("GRAPH_PAPER", Path.home() / "graph_paper")) / "list
 `listings/process_cases`, the checkout taken from `$GRAPH_PAPER` (default `~/graph_paper`)."""
 PAPER_NAME = "distributed_architectures_table.tex"
 
-TITLES = {"sand": "SAND", "sequential": "Sequential", "alc": "ALC"}
+TITLES = {"sand": "SAND", "sequential": "Sequential", "alc": "ALC",
+          "alc_rmajor": r"ALC${}+R_0$", "sand_rmajor": r"SAND${}+R_0$"}
+"""`+R_0`: the magnet's own objective, `0.2 R_0`, added (`chain.own_objective`)."""
 
 RULE = r"@{\hspace{4pt}\vrule width 0.2pt\hspace{4pt}}"
-SPEC = (r"ll@{\hspace{6pt}\vrule width 0.8pt\hspace{6pt}}rr" + RULE + "rrrr" + RULE + "rrr"
+SPEC = (r"ll@{\hspace{6pt}\vrule width 0.8pt\hspace{6pt}}rr" + RULE + "rrrr" + RULE + "rrrr"
         + RULE + "rrr")
-COLUMNS = 14
+COLUMNS = 15
 
 
 def fixed(v, digits=2):
@@ -112,10 +115,10 @@ def table(cases, problems):
     lines = [r"\setlength{\aboverulesep}{0pt}\setlength{\belowrulesep}{0pt}",
              rf"\begin{{tabular}}{{{SPEC}}}", r"\toprule",
              r"\rule{0pt}{2.4ex} & & " + " & ".join([
-                 multi(2, "coordination"), multi(4, "SLSQP solves"), multi(3, "answer"),
+                 multi(2, "coordination"), multi(4, "SLSQP solves"), multi(4, "answer"),
                  multi(3, "wall time (s)", last=True)]) + r" \\",
              r"Architecture & problem & sweeps & updates & solves & iter. & iter./solve & "
-             r"failed & COE & vs SAND & max viol. & build & cold & warm \\[0.3ex]"]
+             r"failed & COE & vs SAND & $R_0$ (m) & max viol. & build & cold & warm \\[0.3ex]"]
     for case in cases:
         name = case["case"]
         vs = "--" if name == "sand" else sci(case["coe_vs_sand"])
@@ -123,12 +126,13 @@ def table(cases, problems):
                   rf"\rule{{0pt}}{{2.4ex}}{TITLES.get(name, name)} & all & "
                   + " & ".join([count(case["sweeps"]), count(case["multiplier_updates"]),
                                 case["solves"], case["iterations"], "--", case["failed_solves"],
-                                fixed(case["coe"], 4), vs, sci(case["max_violation"]),
+                                fixed(case["coe"], 4), vs, fixed(case["rmajor"], 4),
+                                sci(case["max_violation"]),
                                 fixed(case["build_s"]), fixed(case["cold_s"]),
                                 fixed(case["warm_mean_s"])]) + r" \\"]
         for p in (p for p in problems if p["case"] == name):
             lines.append(rf" & \texttt{{{p['problem']}}} & & & {p['solves']} & {p['iterations']} & "
-                         rf"{per_solve(p)} & {p['failed_solves']} & & & & & & \\")
+                         rf"{per_solve(p)} & {p['failed_solves']} & & & & & & & \\")
     lines += [r"\bottomrule", r"\end{tabular}"]
     return "\n".join(lines) + "\n"
 
