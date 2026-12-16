@@ -14,13 +14,13 @@ What SAND adds inside a stage has no PROCESS number and is marked `$\\dagger$`:
   width, and its residual;
 - the plasma's three coupling copies and their consistency equalities `^copy.x = x`.
 
-A bound that is the stage's own, not the file's (the magnet's `rmajor <= 27 m`), is marked
+A bound that is the stage's own, not the file's (the magnet's `b_t >= 5 T`), is marked
 `$\\ast$`. A key under the table says both, and names the symbols the scenario tables'
 symbol table (`tab:problem-symbols`) does not have.
 
 Every relation of both nodes is accounted for, and the result is checked against the
 module's own statement of the split (`partition.partition`, `MAGNET_CONSTRAINTS`,
-`sequential.RMAJOR_MAX`) and against the file's problem: the two stages together hold its
+`sequential.BT_MIN`) and against the file's problem: the two stages together hold its
 variables, bounds and constraints, each once.
 
     python paper_tests/distributed_architectures/sequential_problems.py [--paper]
@@ -56,11 +56,10 @@ PAPER_NAME = "sequential_problems.tex"
 STAGES = {"magnet": S.MAGNET, "plasma": S.PLASMA}
 """The two problems, in the order they run, by the names `table.py` gives them."""
 
-MERITS = {S.MAGNET_MERIT: 10}
-"""Figures of merit a stage optimises that are not the file's: the magnet's
-`merit_magnet`, `sequential.magnet_merit`'s `objective_metric_10` (PROCESS's figure of
-merit 10, toroidal field; the stage maximises it). The file's own merit is read off the
-configuration."""
+MERITS = {S.MAGNET_MERIT: 1}
+"""Figures of merit a stage minimises that are not the file's: the magnet's
+`merit_magnet`, `sequential.magnet_merit`'s `objective_metric_1` (PROCESS's figure of
+merit 1, major radius). The file's own merit is read off the configuration."""
 
 PAPER_CONSTRAINT_SHORT = {65: R._m(r"\sigma_\mathrm{VV,quench} \le\mathrm{max}")}
 """Constraints the paper's copy of `reference_problems.tex` prints differently from
@@ -97,7 +96,7 @@ class Stage:
     """One stage's condition, sorted into the table's columns."""
 
     design: list = dataclasses.field(default_factory=list)
-    """`(ixc, lower, upper, own_lower, own_upper)`, in the node's order."""
+    """`(ixc, lower, upper, own_lower)`, in the node's order."""
     merit: int | None = None
     """PROCESS figure of merit, negative where maximised."""
     equalities: list = dataclasses.field(default_factory=list)
@@ -140,13 +139,12 @@ def read_stage(condition, values: dict, file_merit: int, file_bounds: dict) -> S
             if spelling not in lower or spelling not in upper:
                 raise ValueError(f"{spelling} is not bounded on both sides")
             lo, hi = values[lower[spelling]], values[upper[spelling]]
-            own_lo = _prefixed(lower[spelling], "lower") != spelling
-            own_hi = _prefixed(upper[spelling], "upper") != spelling
-            if not own_lo and lo != file_bounds[place][0]:
+            own = _prefixed(lower[spelling], "lower") != spelling
+            if not own and lo != file_bounds[place][0]:
                 raise ValueError(f"{spelling}: lower bound {lo}, the file's {file_bounds[place][0]}")
-            if not own_hi and hi != file_bounds[place][1]:
-                raise ValueError(f"{spelling}: upper bound {hi}, the file's {file_bounds[place][1]}")
-            stage.design.append((R.IXC[place], float(lo), float(hi), own_lo, own_hi))
+            if hi != file_bounds[place][1] or _prefixed(upper[spelling], "upper") != spelling:
+                raise ValueError(f"{spelling}: upper bound not the file's")
+            stage.design.append((R.IXC[place], float(lo), float(hi), own))
         elif spelling in stage.residuals or _prefixed(place, "copy") in stage.copies:
             if spelling in lower or spelling in upper:
                 raise ValueError(f"{spelling}, an unknown SAND adds, is bounded")
@@ -191,23 +189,20 @@ def check(stages: dict, part, problem, file_merit: int) -> None:
         sorted(C.cid(c) for c in problem.equalities)
     assert sorted(i for s in stages.values() for i in s.inequalities) == \
         sorted(C.cid(c) for c in problem.inequalities)
-    assert magnet.merit == -MERITS[S.MAGNET_MERIT] and plasma.merit == file_merit  # maximised
-    own = [(d[0], "lower", d[1]) for s in stages.values() for d in s.design if d[3]]
-    own += [(d[0], "upper", d[2]) for s in stages.values() for d in s.design if d[4]]
-    assert own == [(R.IXC[part.magnet_design[1]], "upper", S.RMAJOR_MAX)], f"stage-own bounds {own}"
+    assert magnet.merit == MERITS[S.MAGNET_MERIT] and plasma.merit == file_merit
+    own = [(d[0], d[1]) for s in stages.values() for d in s.design if d[3]]
+    assert own == [(R.IXC[part.magnet_design[0]], S.BT_MIN)], f"stage-own bounds {own}"
 
 
 # ---------------------------------------------------------------------- LaTeX
 
 
-def _variable(ixc: int, lower: float, upper: float, own_lo: bool, own_hi: bool,
-              docs: dict) -> str:
-    """`form ∈ [lower, upper] unit`, as `reference_problems.short_variable`, a bound
-    starred where it is the stage's own."""
+def _variable(ixc: int, lower: float, upper: float, own: bool, docs: dict) -> str:
+    """`form ∈ [lower, upper] unit`, as `reference_problems.short_variable`, the lower
+    bound starred where it is the stage's own."""
     form, unit = R.VARIABLE_SHORT.get(ixc) or (R.tex_label(R.variable_description(ixc, docs)), "")
-    lo = rf"\num{{{lower:g}}}" + (STAR if own_lo else "")
-    hi = rf"\num{{{upper:g}}}" + (STAR if own_hi else "")
-    return rf"{form} $\in$ [{lo}, {hi}]" + (f" {unit}" if unit else "")
+    lo = rf"\num{{{lower:g}}}" + (STAR if own else "")
+    return rf"{form} $\in$ [{lo}, \num{{{upper:g}}}]" + (f" {unit}" if unit else "")
 
 
 def _constraint(icc: int) -> str:
@@ -216,8 +211,7 @@ def _constraint(icc: int) -> str:
 
 def _lists(stage: Stage, docs: dict) -> list:
     """The four columns' `(number, text)` entries; SAND's additions last, daggered."""
-    design = [(i, _variable(i, lo, hi, own_lo, own_hi, docs))
-              for i, lo, hi, own_lo, own_hi in stage.design]
+    design = [(i, _variable(i, lo, hi, own, docs)) for i, lo, hi, own in stage.design]
     design += [(DAGGER, R._m(_symbol(x))) for x in stage.residuals]
     design += [(DAGGER, R._m(_symbol(x, hat=True))) for x in stage.copies]
     objective = [(abs(stage.merit), R.short_objective(stage.merit))]
@@ -239,10 +233,8 @@ def _key(stages: dict, given: dict, file_bounds: dict) -> str:
         sym = _symbol(x) if AUXILIARY[x][1] is None else f"{_symbol(x)}, {_symbol(x, which=1)}"
         symbols.append(R._m(sym) + f": {AUXILIARY[x][2]}")
     (stage_bound,) = given
-    side, at = next((s, i) for s, i in (("lower", 0), ("upper", 1))
-                    if _prefixed(stage_bound, f"stage{s}") is not None)
-    file_value = next(b[at] for p, b in file_bounds.items()
-                      if p.spelling == _prefixed(stage_bound, f"stage{side}"))
+    file_lower = next(lo for p, (lo, _hi) in file_bounds.items()
+                      if p.spelling == _prefixed(stage_bound, "stagelower"))
     return (
         rf"{DAGGER}\,added by SAND inside the stage, no PROCESS number: "
         + ("the implicit model's unknown and residual" if implicit else "")
@@ -250,7 +242,7 @@ def _key(stages: dict, given: dict, file_bounds: dict) -> str:
         + (r"the coupling copies $\hat{x}$ and their consistency $\hat{x} = x$"
            if len(added) > len(implicit) else "")
         + ". "
-        + rf"{STAR}\,the stage's own {side} bound (input file: \num{{{file_value:g}}}). "
+        + rf"{STAR}\,the stage's own lower bound (input file: \num{{{file_lower:g}}}). "
         + "; ".join(symbols) + "."
     )
 
@@ -318,8 +310,8 @@ def summary(stages: dict) -> str:
     for name, s in stages.items():
         lines += [
             f"{name}: figure of merit {s.merit:+d} (+ minimised, - maximised)",
-            "  ixc  " + ", ".join(f"{i} [{lo:g}{'*' if own_lo else ''}, {hi:g}{'*' if own_hi else ''}]"
-                                   for i, lo, hi, own_lo, own_hi in s.design),
+            "  ixc  " + ", ".join(f"{i} [{lo:g}{'*' if own else ''}, {hi:g}]"
+                                   for i, lo, hi, own in s.design),
             f"  eq   {sorted(s.equalities)}   ineq {sorted(s.inequalities)}",
             f"  SAND residuals {s.residuals}   copies {s.copies}",
         ]

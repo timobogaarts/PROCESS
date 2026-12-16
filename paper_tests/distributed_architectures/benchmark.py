@@ -15,8 +15,7 @@ What is the same in every case:
   ALC's unbounded copies take it to a non-finite model (`alc_report.md`, change 1).
 
 What differs is the architecture: one problem (SAND), two in sequence with the magnet
-stage on its own objective, `b_t` maximised with `rmajor <= 27` (sequential, not
-equivalent), three coordinated
+stage on its own objective and `b_t >= 5` (sequential, not equivalent), three coordinated
 by ALC (equivalent at its fixed point). ALC is the paper baseline: `anderson.py`'s
 Anderson coordination at scipy's defaults, every weight 0.5 (`alc_report.md` section 7).
 

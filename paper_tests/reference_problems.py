@@ -464,7 +464,6 @@ OBJECTIVE_SHORT = {
     5: _m("Q"),
     6: "CoE",
     7: "capital cost",
-    10: _m(r"B_\mathrm{t}(R_0)"),
     14: _m(r"t_\mathrm{burn}"),
 }
 """`|i_figure_merit| -> short form`; the sign says min or max."""
