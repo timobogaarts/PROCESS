@@ -17,6 +17,7 @@ from cottax.assemblies.jax import (
     RootFinder,
 )
 from cottax.relational import is_root_find
+from cottax.relational.classification import is_multi_objective, is_optimise  # WORKAROUND (old pair)
 
 from functional_process.cottax.architectures import mints
 
@@ -110,8 +111,19 @@ class PortFixedPointIteration(FixedPointIterator):
         return (Start,)
 
 
-class PortMinimisation(ConstrainedMinimiser):
-    """One objective, with or without relations, from a `Start`, reporting `reports`."""
+def _one_or_summed(node) -> bool:
+    """WORKAROUND (old pair, with `reading.Gaps`): one objective, or several read as
+    their sum. Delete on fast-forwarding (da-tower: `Scalarise`)."""
+    return is_optimise(node) or is_multi_objective(node)
+
+
+class PortMinimisation(DriverContract):   # WORKAROUND (old pair): was `ConstrainedMinimiser`
+    """One objective, with or without relations, from a `Start`, reporting `reports`.
+    WORKAROUND (old pair): or several, summed (`_one_or_summed`); so it is a
+    `DriverContract` of its own here, cottax refusing a second `accepts` on
+    `ConstrainedMinimiser`'s."""
+
+    accepts = staticmethod(_one_or_summed)
 
     reports: tuple[type[Role], ...] = ()
 

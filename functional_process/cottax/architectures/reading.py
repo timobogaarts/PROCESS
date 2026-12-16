@@ -97,8 +97,9 @@ class Reading(Frozen):
 
     @property
     def objectives(self) -> tuple:
-        """The objectives' places."""
-        return tuple(o.place for o in self.posed.condition.objectives)
+        """The objectives' places; one, the first's, for several, which `Gaps` reads as
+        their sum (WORKAROUND below)."""
+        return tuple(o.place for o in self.posed.condition.objectives)[:1]
 
     def values(self, unknowns: Unknowns) -> dict:
         """Every place the condition reads or determines, at `unknowns`."""
@@ -131,16 +132,23 @@ class Reading(Frozen):
 
 class Gaps(Reading):
     """`(objectives, one gap per relation)`, the bounds aside; a maximised objective
-    negated, so every driver minimises."""
+    negated, so every driver minimises.
+
+    WORKAROUND (old pair, paper_tests/distributed_architectures/chain.py): several
+    objectives -- what `Combine` leaves of a problem and its parts' objectives, e.g. COE and
+    ALC's penalty -- are read as one, their sum, so the port's single-objective SQPs answer
+    them. On cottax da-tower the graph folds them instead (`Scalarise`, the presets'
+    `scalarising=`); delete this on fast-forwarding."""
 
     def __call__(self, *unknowns: Any) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
         at = self.values(unknowns)
         value = lambda p: None if p is None else at[p]  # noqa: E731
+        terms = tuple(
+            -at[o.place] if o.sense is Max else at[o.place]
+            for o in self.posed.condition.objectives
+        )
         return (
-            tuple(
-                -at[o.place] if o.sense is Max else at[o.place]
-                for o in self.posed.condition.objectives
-            ),
+            terms if len(terms) <= 1 else (sum(terms[1:], terms[0]),),
             tuple(_gap(value(r.lhs), value(r.rhs)) for r in self.relations),
         )
 
