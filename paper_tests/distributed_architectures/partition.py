@@ -269,10 +269,29 @@ def _discipline_of(node, part: Partition) -> str:
     return OPERATION
 
 
-def disciplines(configuration) -> Disciplines:
-    """Build, operation and economics on the machine's graph. Refused if a discipline
-    reads anything a later one computes, or if a cycle spans two."""
+MAGNET, PLASMA = "magnet", "plasma"
+PARTS = (MAGNET, PLASMA)
+"""The sequential split's two problems as two disciplines, in the order the data flows:
+the same design variables and constraints as `partition`'s magnet and plasma."""
+
+PART_OF = {BUILD: MAGNET, OPERATION: PLASMA, ECONOMICS: PLASMA}
+"""Build is the magnet's; operation and economics, and so the merit, are the plasma's."""
+
+
+def parts(configuration) -> Disciplines:
+    """The magnet and the plasma as two disciplines: `disciplines` with operation and
+    economics merged. What the paper's two-part ALC splits."""
+    return disciplines(configuration, PART_OF)
+
+
+def disciplines(configuration, merged=None) -> Disciplines:
+    """Build, operation and economics on the machine's graph; with `merged` (`{one of
+    those: its discipline}`, in data-flow order), fewer, each the union of those mapped to
+    it. Refused if a discipline reads anything a later one computes, or if a cycle spans
+    two."""
     problem = configuration.problem
+    of = (lambda k: k) if merged is None else merged.__getitem__
+    names = DISCIPLINES if merged is None else tuple(dict.fromkeys(merged.values()))
     part = partition(configuration)
     graph = study.machine_model(configuration).graph
     deps = Dependencies.of(graph)
@@ -283,12 +302,15 @@ def disciplines(configuration) -> Disciplines:
     constraints = (*problem.equalities, *problem.inequalities)
     ends = {owners[MERIT], *(owners[held(c)] for c in constraints)}
     needed = ends | set(deps.ancestors(list(ends)))
-    side = {n: _discipline_of(n, part) for n in graph.nodes if depends[n] and n in needed}
+    side = {n: of(_discipline_of(n, part)) for n in graph.nodes if depends[n] and n in needed}
     reporting = frozenset(n for n in graph.nodes if depends[n] and n not in needed)
-    designs = {BUILD: part.magnet_design, OPERATION: part.plasma_design, ECONOMICS: ()}
+    three = {BUILD: part.magnet_design, OPERATION: part.plasma_design, ECONOMICS: ()}
+    designs = {k: tuple(x for k3, xs in three.items() if of(k3) == k for x in xs) for k in names}
+    ids = {k: tuple(i for k3, xs in DISCIPLINE_CONSTRAINTS.items() if of(k3) == k for i in xs)
+           for k in names}
     owned_by = {d: k for k, ds in designs.items() for d in ds}
 
-    rank = {d: i for i, d in enumerate(DISCIPLINES)}
+    rank = {d: i for i, d in enumerate(names)}
     found: dict = {}
     constant = set()
     for n in sorted(side, key=str):
@@ -318,9 +340,9 @@ def disciplines(configuration) -> Disciplines:
     return Disciplines(
         design=design,
         designs=designs,
-        constraints={d: tuple(by_id[i] for i in sorted(ids, key=lambda i: (
-            by_id[i] not in problem.equalities, i))) for d, ids in DISCIPLINE_CONSTRAINTS.items()},
-        nodes={d: frozenset(n for n, s in side.items() if s == d) for d in DISCIPLINES},
+        constraints={d: tuple(by_id[i] for i in sorted(mine, key=lambda i: (
+            by_id[i] not in problem.equalities, i))) for d, mine in ids.items()},
+        nodes={d: frozenset(n for n, s in side.items() if s == d) for d in names},
         reporting=reporting,
         links=links,
         constant=tuple(sorted(constant, key=lambda p: p.spelling)),
