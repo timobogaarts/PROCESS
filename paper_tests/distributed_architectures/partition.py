@@ -471,10 +471,11 @@ def base(configuration, rule=RULE) -> Base:
                 tuple(top.parameters), closures, solves)
 
 
-def condition(objective=None, relations=(), parameters=()):
+def condition(objective=None, relations=(), parameters=(), sense=cx.Min):
     """A condition node determining nothing, as a recipe inserts one: minimising
-    `objective` (if any), holding `relations` over `parameters`."""
-    objectives = () if objective is None else (cx.Objective(objective, cx.Min),)
+    `objective` (if any; maximising with `sense=cx.Max`), holding `relations` over
+    `parameters`."""
+    objectives = () if objective is None else (cx.Objective(objective, sense),)
     return ConditionalNode(cx.RelationalCondition(relations=tuple(relations), objectives=objectives,
                                                   owns_inside=(), reads_outside=tuple(parameters)))
 

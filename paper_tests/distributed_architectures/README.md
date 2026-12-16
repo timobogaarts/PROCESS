@@ -7,7 +7,7 @@ add). Inside each of their problems they do what SAND does to the whole problem:
 the same cuts and closures, and the coil's implicit solve absorbed.
 
 - **Sequential**: a magnet stage (`b_t`, `rmajor`, `tdmptf`, `fcutfsu`; the coil
-  constraints; minimises `0.2 rmajor` with `b_t ≥ 5`), then a plasma stage (the other
+  constraints; maximises `b_t` with `rmajor ≤ 27`), then a plasma stage (the other
   four variables and constraints; minimises COE). Not equivalent to the file's problem.
 - **ALC**: augmented Lagrangian coordination (Tosserams, Etman & Rooda 2008) of build,
   operation and economics, split by design context. There are 43 consistency
@@ -33,7 +33,7 @@ its plasma stage is ALC's operation and economics together.
 | Internal unknowns (absorbed as SAND does) | `wp_width_r_min`, the coil cross-section's implicit model | 3 coupling states of the plasma: fuel and total ion density, divertor solid-angle fraction | none |
 | Constraints | c32 conduit stress, c34 dump voltage, c35 winding-pack current density against quench protection, c65 vessel stress at quench, c82 coil toroidal gap, c83 radial build | c2 power balance (=), c8 neutron wall load, c17 radiation fraction, c18 divertor heat load, c24 beta, c62 alpha confinement ratio, c67 radiation wall load | c16 net electric output (=) |
 | Objective, ALC | none: only the price of disagreeing with the others | none: only the price of disagreeing with the others | COE, at its own copies |
-| Objective, sequential | figure of merit 1, `0.2 rmajor`, with `b_t ≥ 5` (magnet stage) | COE (plasma stage, with economics) | COE (plasma stage, with operation) |
+| Objective, sequential | figure of merit 10, `b_t`, maximised, with `rmajor ≤ 27` (magnet stage) | COE (plasma stage, with economics) | COE (plasma stage, with operation) |
 | Models | 22: TF coil geometry, cross-section, current, forces, stresses, quench protection, stored energy, length, masses and winding pack; radial build; vessel and cryostat geometry; plasma geometry and scaling factors (`rminor`, volume, surface from `rmajor`); structure masses; coil cryostat area | 33: profiles, plasma composition, fusion rates and powers, confinement scaling and power loss, radiation (impurity, synchrotron, fraction, clipping), beta and stored energy, toroidal and poloidal field, heating power, divertor, first-wall area, neutron and radiation wall loads | 48: costs (31, COE among them), plant power balance (8: AC power, thermal powers, cryogenic loads, coolant pumping, TF power supply), blanket and shield (4), buildings (2), availability (2), vacuum (1) |
 | ALC: copies it holds | none | 6 of build's: `b_t`, `rmajor`, `rminor`, plasma volume, plasma surface, unadjusted first-wall area | 25 of build's (radial build and cryostat dimensions, coil, vessel and structure masses, stored energy, dump voltage, turns, current per turn, coil length, coil cryostat area, `rmajor`, `rminor`, volume, surface) and 12 of operation's (fusion, neutron, radiated, alpha and separatrix powers, wall and divertor loads, divertor area and coverage, first-wall area, fuelling) |
 
@@ -160,7 +160,7 @@ constraints. What makes this work:
   could be a different code, solver or group of people.
 
 The sequential split, for contrast, has no prices. The magnet stage decides the machine
-first, on its own objective (`0.2 rmajor`, with `b_t ≥ 5`). The plasma stage then takes
+first, on its own objective (`b_t`, maximised, with `rmajor ≤ 27`). The plasma stage then takes
 that machine as given. Nothing tells the magnet what its choices cost the plant, and COE
 ends up 4.4 % higher.
 
@@ -175,6 +175,7 @@ ends up 4.4 % higher.
 | `anderson.py` | -- | ALC's coordination by `scipy.optimize.anderson` on the sweep map, a host callback as `SlsqpDriver` wraps scipy's SLSQP (`AndersonCoordinator`) |
 | `run_benchmark.sh` | `benchmark.log` (`alc.log`) | `benchmark.py` (`SCRIPT=alc`: `alc.py`) with the environment pinned (single-threaded BLAS, as the Snellius jobs) |
 | `dsm.py` | `stellarator_helias_{sequential,alc}.html` | the XDSM and N2 of a case, cottax's interactive page |
+| `sequential_problems.py` | `sequential_problems.tex` | the sequential split's two problems read off its graph (`OptMagnet`, `OptPlasma`: design variables and bounds, objective, constraints, and what SAND adds inside each) as the paper's table, in `../reference_problems.py`'s columns; checked against the partition and the file's problem. `--paper` writes the paper's copy into `$GRAPH_PAPER/listings/process_cases/` |
 | `alc_report.md` | -- | the ALC implementation, every change convergence needed, every run |
 
 ```bash
