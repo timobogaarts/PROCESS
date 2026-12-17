@@ -40,9 +40,12 @@ PAPER = Path(os.environ.get("GRAPH_PAPER", Path.home() / "graph_paper")) / "list
 `listings/process_cases`, the checkout taken from `$GRAPH_PAPER` (default `~/graph_paper`)."""
 PAPER_NAME = "distributed_architectures_table.tex"
 
-TITLES = {"sand": "SAND", "sequential": "Sequential", "alc": "ALC",
-          "alc_rmajor": r"ALC${}+R_0$", "sand_rmajor": r"SAND${}+R_0$"}
-"""`+R_0`: the magnet's own objective, `0.2 R_0`, added (`chain.own_objective`)."""
+TITLES = {"sand": "SAND", "sequential": "Sequential", "alc_stages": r"ALC (stages)",
+          "alc": "ALC", "sand_combined": r"SAND (combined)", "sand_stages": r"SAND (stages)",
+          "sand_round": r"SAND (round trip)"}
+"""Working names, the paper's to choose. `(stages)`: the magnet stage's own objective,
+`0.2 R_0`, and floor, `b_t \\geq 5`, kept (`chain.stage_conditions`); `(combined)`: an ALC case
+with every condition combined into one problem (`chain.combine`)."""
 
 RULE = r"@{\hspace{4pt}\vrule width 0.2pt\hspace{4pt}}"
 SPEC = (r"ll@{\hspace{6pt}\vrule width 0.8pt\hspace{6pt}}rr" + RULE + "rrrr" + RULE + "rrrr"

@@ -85,7 +85,8 @@ class AndersonCoordinator(PortDriver):
 
     multiplier: object
     weight: object
-    merit: object
+    merit: object = None
+    """COE as the coordination carries it, for the callback alone; `None` if it carries none."""
     M: int = 5
     w0: float = 0.01
     alpha: float = 1.0
@@ -110,11 +111,13 @@ class AndersonCoordinator(PortDriver):
         start = tuple(jnp.asarray(u, dtype=float) for u in data[Start])
         flat0, unravel = ravel_pytree(start)
         names = list(sweep.unknowns)
-        v_at, w_at, m_at = (names.index(p) for p in (self.multiplier, self.weight, self.merit))
+        v_at, w_at = (names.index(p) for p in (self.multiplier, self.weight))
+        m_at = None if self.merit is None else names.index(self.merit)
         ends = np.cumsum([0, *(int(np.size(u)) for u in start)])
         span = [np.arange(ends[i], ends[i + 1]) for i in range(len(start))]
         copy_idx = np.concatenate([span[i] for i in range(len(start)) if i not in {v_at, w_at, m_at}])
-        v_idx, w_idx, m_idx = span[v_at], span[w_at], span[m_at]
+        v_idx, w_idx = span[v_at], span[w_at]
+        m_idx = None if m_at is None else span[m_at]
         dynamic, static = eqx.partition(sweep, eqx.is_array)
 
         @jax.jit
@@ -173,7 +176,8 @@ def _host(s: AndersonCoordinator, walk, copy_idx, v_idx, w_idx, m_idx):
             last.update(z=z.copy(), went=went, residual=residual)
             if s.callback is not None:
                 s.callback(count[0], np.max(np.abs(c)), np.max(np.abs(step)), True,
-                           np.max(w), np.max(np.abs(two_w2 * c)), moved[m_idx][0])
+                           np.max(w), np.max(np.abs(two_w2 * c)),
+                           np.nan if m_idx is None else moved[m_idx][0])
             return residual
 
         z = np.concatenate([flat_start[copy_idx] / unit, flat_start[v_idx] / two_w2])
@@ -203,10 +207,11 @@ def _host(s: AndersonCoordinator, walk, copy_idx, v_idx, w_idx, m_idx):
     return host
 
 
-def coordinator(log=None, **settings) -> AndersonCoordinator:
+def coordinator(log=None, merit=A.SEEN_MERIT, **settings) -> AndersonCoordinator:
     """The driver for `alc.driven(coordinator=...)`: as it stands, the baseline;
-    `functools.partial(coordinator, M=..., ...)` for other settings."""
-    return AndersonCoordinator(A.MULTIPLIER, A.WEIGHT, A.SEEN_MERIT, callback=log, **settings)
+    `functools.partial(coordinator, M=..., ...)` for other settings. `merit=None` for a
+    coordination that carries no COE (`chain.py`'s)."""
+    return AndersonCoordinator(A.MULTIPLIER, A.WEIGHT, merit, callback=log, **settings)
 
 
 def main(argv=None):

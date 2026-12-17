@@ -1,19 +1,21 @@
 """The paper's distributed architectures on Helias, side by side: the optimum each finds
 and what it costs, with only the architecture changed.
 
-Every case is built by one chain of graph operations on the problem statement
-(`chain.py`): the magnet | plasma split, each part done inside as SAND does it; then the
-sequential split (the magnet minimising `0.2 R0` with `b_t >= 5`), ALC over the same two
-parts (alpha = 0: the magnet minimising its penalty alone, equivalent to the file's
-problem), ALC with the magnet's own objective (alpha = 1: `0.2 R0` and its penalty), and
-SAND twice, each ALC case with every condition combined into one problem. Each case's
-graph is exported, undriven, to `out/graphs/<case>.json` (what the paper's figures draw),
-with every case's ops in `out/graphs/recipes.md`.
+Every case is built by one chain of graph operations from the file's problem under
+SAND (`chain.py`): SAND; the sequential (`Opt` split into a magnet and a plasma stage, the
+magnet with its own objective `0.2 R0` and floor `b_t >= 5`); ALC over those stages as they
+are; ALC with the magnet's stage conditions split off and deleted (the file's problem,
+distributed); and SAND again, the last ALC with every condition combined into one problem.
+Two checks: the stages' ALC combined the same way, and the combined SAND with the
+coordination split off and the links uncut (`sand`'s problem again). Each case's graph is
+exported, undriven, to `out/graphs/<case>.json` (what the paper's figures draw), with every
+case's ops in `out/graphs/recipes.md`.
 
 What is the same in every case:
 
-- **The problem.** The statement, `problem.distributed_model`: the file's problem with
-  every constraint and bound a requirement of its own.
+- **The problem.** The file's problem (`problem.problem_model`), under SAND as
+  `tab:architectures` solves it; the sequential and the ALC cases add the magnet stage's
+  conditions where they say.
 - **The start.** The file's design; every coupling copy from the MDA at it.
 - **The optimiser.** SLSQP (`SlsqpDriver`) for every optimisation problem, at its
   defaults (`ftol` 1e-8, scaled `x / x_start`), `max_iter` `study.MAX_ITER` (500), its
@@ -63,8 +65,10 @@ GRAPHS = OUT / "graphs"
 # ---------------------------------------------------------------- the cases, built
 
 
-TITLES = {"sand": "SAND", "sequential": "sequential", "alc": "ALC",
-          "alc_rmajor": "ALC, magnet min 0.2 R0", "sand_rmajor": "SAND, min COE + 0.2 R0"}
+TITLES = {"sand": "SAND", "sequential": "sequential", "alc_stages": "ALC, the sequential's stages",
+          "alc": "ALC", "sand_combined": "SAND, combined from ALC",
+          "sand_stages": "SAND, combined from ALC over the stages",
+          "sand_round": "SAND, round trip"}
 
 
 def build(case, s: K.Statement) -> dict:
@@ -209,8 +213,8 @@ def write(rows, runs, statement_s) -> None:
              f"departs from Tosserams, Etman & Rooda (2008) in three choices: no inner loop, "
              f"with Anderson mixing of the sweeps; the weights are never raised (β = 1); and "
              f"the stopping test is on the copies' movement where the paper's is on `c`'s; "
-             f"see `alc_report.md`. The SAND cases are the ALC cases collapsed: every "
-             f"condition combined into one problem, every link still cut.", "",
+             f"see `alc_report.md`. The combined SAND cases hold `v = w = 0`, so every "
+             f"penalty is zero; the round trip is `sand`'s problem again.", "",
              "| Case | COE | vs SAND | 0.2 R0 | Max violation | Overarching loop | Sub-optimiser iterations (solves) | Cold (s) | Warm (s) |",
              "|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
@@ -245,7 +249,7 @@ def main(argv=None):
     plans = K.cases(s)
     for path in K.export(plans, GRAPHS):
         print(f"wrote {path}")
-    recipes = ["# Each case's ops on the statement, in order", ""]
+    recipes = ["# Each case's ops from the file's problem, in order", ""]
     for case, ops in K.recipe(plans).items():
         recipes += [f"## {case} ({len(ops)} ops)", "", *(f"    {op}" for op in ops), ""]
     (GRAPHS / "recipes.md").write_text("\n".join(recipes))
