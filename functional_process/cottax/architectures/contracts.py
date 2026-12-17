@@ -25,7 +25,7 @@ from cottax.core.conditional import (
 )
 from cottax.core.frozen import OrderedMap
 import cottax.assemblies.jax as cx
-from cottax.relational import is_equalities, is_optimise, is_root_find
+from cottax.relational import is_equalities, is_multi_objective, is_optimise, is_root_find
 
 from functional_process.cottax.architectures import mints
 
@@ -44,6 +44,7 @@ __all__ = [
     "Start",
     "Status",
     "Steps",
+    "is_one_or_summed",
     "is_single_unknown_root_find",
 ]
 
@@ -117,11 +118,21 @@ class PortRootFinding(DriverFamily):
     requires, optional = (Start,), (Steps, Converged, Status)
 
 
+def is_one_or_summed(condition) -> bool:
+    """One objective, or several: what `PortMinimisation` answers, several read as their
+    sum."""
+    return is_optimise(condition) or is_multi_objective(condition)
+
+
 class PortMinimisation(DriverFamily):
     """One objective, with or without relations, from a `Start`, reporting any of
-    `Steps`, `Converged`, `Status`."""
+    `Steps`, `Converged`, `Status`. Several objectives -- what `Combine` leaves of a
+    problem and its parts' objectives, e.g. COE and ALC's penalty -- are minimised as
+    their sum, in the condition's order (`reading.Gaps`), with no node of the graph
+    folding them: so the distributed cases keep the graphs they had on cottax af5a701.
+    cottax's own route is `Scalarise`, a fold node in the graph."""
 
-    accepts = staticmethod(is_optimise)
+    accepts = staticmethod(is_one_or_summed)
     requires, optional = (Start,), (Steps, Converged, Status)
 
 

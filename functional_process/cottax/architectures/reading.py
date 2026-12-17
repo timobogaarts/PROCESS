@@ -96,8 +96,9 @@ class Reading(Frozen):
 
     @property
     def objectives(self) -> tuple:
-        """The objectives' places."""
-        return tuple(o.place for o in self.posed.condition.objectives)
+        """The objectives' places; for several, which `Gaps` reads as their sum, the
+        first's alone, so a driver counts one objective."""
+        return tuple(o.place for o in self.posed.condition.objectives)[:1]
 
     def values(self, unknowns: Unknowns) -> dict:
         """Every place the condition reads or determines, at `unknowns`."""
@@ -130,16 +131,18 @@ class Reading(Frozen):
 
 class Gaps(Reading):
     """`(objectives, one gap per relation)`, the bounds aside; a maximised objective
-    negated, so every driver minimises."""
+    negated, so every driver minimises. Several objectives are read as one, their sum
+    in the condition's order (`contracts.PortMinimisation`)."""
 
     def __call__(self, *unknowns: Any) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
         at = self.values(unknowns)
         value = lambda p: None if p is None else at[p]  # noqa: E731
+        terms = tuple(
+            -at[o.place] if o.sense is Max else at[o.place]
+            for o in self.posed.condition.objectives
+        )
         return (
-            tuple(
-                -at[o.place] if o.sense is Max else at[o.place]
-                for o in self.posed.condition.objectives
-            ),
+            terms if len(terms) <= 1 else (sum(terms[1:], terms[0]),),
             tuple(_gap(value(r.lhs), value(r.rhs)) for r in self.relations),
         )
 
