@@ -36,6 +36,7 @@ from cottax.consumers.architectures import Combine
 from cottax.relational import Determine, Undetermine
 from cottax.core.realisation import implemented
 
+from functional_process.cottax.architectures.drivers import SlsqpDriver
 from functional_process.cottax.models.constraints import NUMERICS, CostOfElectricity, area_of
 from functional_process.models import objectives as O
 
@@ -146,40 +147,16 @@ def plan(configuration, part, bt_min=BT_MIN) -> tuple:
     return b.model, p, given
 
 
-def _slsqp():
-    """The port's SLSQP driver, imported where a stage is driven by it.
-
-    WORKAROUND, until the port's driver layer follows cottax's reworked driver API (as
-    `partition`'s): the port's drivers do not import on cottax `da-tower`. Then: import
-    `SlsqpDriver` at the top again and restore the defaults `optimiser=SlsqpDriver`."""
-    return C._drivers()[1].SlsqpDriver
-
-
-def driven(configuration, part, env, traces, bt_min=BT_MIN, optimiser=None,
-           max_iter=C.MAX_ITER) -> tuple:
-    """`(model, graph, given)`: the recipe applied, each stage answered by `optimiser`
-    (the port's SLSQP by default)."""
-    optimiser = _slsqp() if optimiser is None else optimiser
+def driven(configuration, part, env, traces, bt_min=BT_MIN, optimiser=SlsqpDriver,
+           max_iter=C.study.MAX_ITER) -> tuple:
+    """`(model, graph, given)`: the recipe applied, each stage answered by `optimiser`."""
     m, p, given = plan(configuration, part, bt_min)
     graph = C.drive(p, (MAGNET, PLASMA), env, traces, max_iter=max_iter, optimiser=optimiser).graph
     return m, graph, given
 
 
-def graph(configuration, bt_min=BT_MIN):
-    """The recipe as drawn: each stage, and every other problem, driven by cottax's shipped
-    drivers (SLSQP, Picard, Newton), not solved.
-
-    WORKAROUND, until the port's driver layer follows cottax's reworked driver API (as
-    `partition`'s): `driven` drives the stages with the port's SLSQP, which does not import
-    on cottax `da-tower`; the drawing shows the same problems, driven by cottax's own.
-    Then: draw `driven(configuration, C.partition(configuration), {}, {})[1]` and delete
-    this."""
-    _m, p, _given = plan(configuration, C.partition(configuration), bt_min)
-    return (p + cx.absolute.drive(cx.ScipyMinimize(), cx.Picard(), cx.Newton())).graph
-
-
-def run(configuration, bt_min=BT_MIN, env=None, state=None, optimiser=None,
-        max_iter=C.MAX_ITER) -> dict:
+def run(configuration, bt_min=BT_MIN, env=None, state=None, optimiser=SlsqpDriver,
+        max_iter=C.study.MAX_ITER) -> dict:
     part = C.partition(configuration)
     if env is None:
         state, env = C.mda_env(configuration)
@@ -245,7 +222,7 @@ def main(argv=None):
           "scheduled -- unexpected" if refusal is None else f"refused:\n  {str(refusal)[:600]}")
 
     if not args.no_sand:
-        ref = C.sand(configuration, optimiser=_slsqp())
+        ref = C.sand(configuration, optimiser=SlsqpDriver)
         print(f"\nSAND (SLSQP): {ref['status']}, {ref['iterations']} iterations, COE {ref['objf']:.6f}")
         print(f"sequential: COE {result['coe']:.6f} ({100 * (result['coe'] / ref['objf'] - 1):+.2f} %)")
     return result

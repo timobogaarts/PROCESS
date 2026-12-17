@@ -28,60 +28,24 @@ import jax.numpy as jnp  # noqa: E402
 import numpy as np  # noqa: E402
 from cottax.core import ConditionalNode, Dependencies, Nesting, Plan, Violation, unminted  # noqa: E402
 from cottax.core.frozen import OrderedMap  # noqa: E402
-from cottax.relational import Le, programme  # noqa: E402
+from cottax.relational import programme  # noqa: E402
 
-from functional_process.configurations import Optimisation, load  # noqa: E402
+from functional_process.configurations import load  # noqa: E402
+from functional_process.cottax import study  # noqa: E402
+from functional_process.cottax.architectures.contracts import (  # noqa: E402
+    SURFACE,
+    Converged,
+    PortMinimisation,
+    Status,
+    Steps,
+)
+from functional_process.cottax.architectures.drivers import VmconDriver  # noqa: E402
 from functional_process.cottax.input.native import state_of  # noqa: E402
 from functional_process.cottax.models.constraints import MERIT, held  # noqa: E402
 from functional_process.cottax.problem import TOP, problem_model  # noqa: E402
 from functional_process.cottax.truth import ground_truth  # noqa: E402
 
 CONFIGURATION = "stellarator_helias"
-
-# WORKAROUND, until the port's driver layer follows cottax's reworked driver API
-# (`DriverContract` -> `DriverFamily`, with `requires`/`optional` roles): `study` and the
-# port's drivers (`architectures/contracts.py`, `drivers.py`) do not import on cottax
-# `da-tower`. What building and drawing a recipe needs is repeated here (`RULE`,
-# `MAX_ITER`, `machine_model`, `_is_bound`); what drives and solves imports them where it
-# is called (`_study`, `_drivers`). Then: import `study`, `contracts` and `VmconDriver` at
-# the top again, delete these copies and `_study`/`_drivers`, and restore the defaults
-# `rule=study.RULE`, `max_iter=study.MAX_ITER`, `optimiser=VmconDriver`.
-
-RULE = cx.GaussSeidelMinimal(18)
-"""`study.RULE`: every cycle cut Gauss-Seidel in the order cutting fewest variables."""
-MAX_ITER = 500
-"""`study.MAX_ITER`: SQP iterations an optimising arm allows itself."""
-
-
-def _study():
-    """`study`, imported where called. WORKAROUND: see above."""
-    from functional_process.cottax import study
-    return study
-
-
-def _drivers():
-    """The port's contracts and drivers: `(contracts, drivers)`, imported where called.
-    WORKAROUND: see above."""
-    from functional_process.cottax.architectures import contracts, drivers
-    return contracts, drivers
-
-
-def machine_model(configuration):
-    """`study.machine_model`: the machine, every constraint body and the merit, nothing held."""
-    problem = configuration.problem
-    constraints = (*problem.equalities, *getattr(problem, "inequalities", ()),
-                   *getattr(problem, "evaluated", ()))
-    bodies = {held(c).segments[-1].name: c for c in constraints}
-    if isinstance(problem, Optimisation):
-        bodies["merit"] = problem.minimise or problem.maximise
-    return cx.absolute.declare(configuration.machine, bodies)
-
-
-def _is_bound(condition, r) -> bool:
-    """`study._is_bound`: `r` bounds one of `condition`'s unknowns by a parameter."""
-    fixed = lambda side: side is None or side in condition.parameters  # noqa: E731
-    return r.op is Le and ((r.rhs in condition.unknowns and fixed(r.lhs))
-                           or (r.lhs in condition.unknowns and fixed(r.rhs)))
 
 MAGNET_CONSTRAINTS = (32, 34, 35, 65, 82, 83)
 """The TF-coil constraints: conduit stress, dump voltage, hot-spot J_wp/J_prot,
@@ -141,7 +105,7 @@ class Partition:
 
 def partition(configuration, magnet_ids=MAGNET_CONSTRAINTS) -> Partition:
     problem = configuration.problem
-    graph = machine_model(configuration).graph
+    graph = study.machine_model(configuration).graph
     deps = Dependencies.of(graph)
     owners = deps.owner
     design = OrderedMap(problem.design.items())
@@ -201,7 +165,7 @@ def reach_table(configuration) -> str:
     """Which design variables each constraint and the merit depend on, on the machine's
     graph: the table the split is read off."""
     problem = configuration.problem
-    graph = machine_model(configuration).graph
+    graph = study.machine_model(configuration).graph
     deps = Dependencies.of(graph)
     owners = deps.owner
     design = list(problem.design)
@@ -310,7 +274,7 @@ def disciplines(configuration) -> Disciplines:
     reads anything a later one computes, or if a cycle spans two."""
     problem = configuration.problem
     part = partition(configuration)
-    graph = machine_model(configuration).graph
+    graph = study.machine_model(configuration).graph
     deps = Dependencies.of(graph)
     owners = deps.owner
     design = part.design
@@ -366,7 +330,6 @@ def disciplines(configuration) -> Disciplines:
 def constant_links(configuration, cold=None, step=0.01) -> dict:
     """Per place of `CONSTANT_LINKS`, the largest relative change over the MDA re-solved
     with each design variable moved by `step`: zero where the place is constant."""
-    study = _study()
     cold = study.cold_state(configuration) if cold is None else cold
     state = state_of(configuration)
     model = study.machine_model(configuration)
@@ -445,7 +408,7 @@ class Base:
         return found[0]
 
 
-def base(configuration, rule=RULE) -> Base:
+def base(configuration, rule=study.RULE) -> Base:
     from cottax.consumers.architectures import Combine
     from cottax.relational import FixedPointCut
 
@@ -455,7 +418,7 @@ def base(configuration, rule=RULE) -> Base:
     by_held = {held(c): cid(c) for c in (*configuration.problem.equalities,
                                          *configuration.problem.inequalities)}
     bounds = OrderedMap((x, tuple(r for r in top.relations
-                                  if _is_bound(top, r) and x in (r.lhs, r.rhs)))
+                                  if study._is_bound(top, r) and x in (r.lhs, r.rhs)))
                         for x in top.unknowns)
     constraints = OrderedMap((by_held[r.lhs], r) for r in top.relations if r.lhs in by_held)
     counted = sum(map(len, bounds.values())) + len(constraints)
@@ -532,28 +495,25 @@ def node(name: str):
 
 
 def recorder(trace):
-    return _study()._recorder(trace)
+    return study._recorder(trace)
 
 
-def drive(plan: Plan, tops, env, traces: dict, *, max_iter=MAX_ITER, optimiser=None,
+def drive(plan: Plan, tops, env, traces: dict, *, max_iter=study.MAX_ITER, optimiser=VmconDriver,
           scale_conditions=True, also=(), options=None) -> Plan:
     """Each top answered by `optimiser` reporting its steps, verdict and status, its
     iterates recorded into `traces[top]`, its coupling conditions scaled by `env` (an
-    MDA at the design), `options` passed to each; each `(problem, contract,
-    implementation)` of `also` as it says; every other problem driven as `study.driven`
+    MDA at the design), `options` passed to each; each `(problem, choice,
+    implementation)` of `also` as it says (`choice` a `DriverChoice`: the family and the
+    optional roles it is driven with); every other problem driven as `study.driven`
     drives it."""
-    study, (contracts, drivers) = _study(), _drivers()
-    SURFACE, PortMinimisation = contracts.SURFACE, contracts.PortMinimisation
-    Steps, Converged, Status = contracts.Steps, contracts.Converged, contracts.Status
-    optimiser = drivers.VmconDriver if optimiser is None else optimiser
     implementations = {}
-    for problem, contract, implementation in also:
-        plan = plan + SURFACE.assign(problem, contract)
+    for problem, choice, implementation in also:
+        plan = plan + SURFACE.assign(problem, choice.family, optional=choice.optional)
         implementations[problem] = implementation
     for t in tops:
         top = plan.graph[t]
         nlp = programme(top.condition)
-        plan = plan + SURFACE.assign(t, PortMinimisation(reports=(Steps, Converged, Status)))
+        plan = plan + SURFACE.assign(t, PortMinimisation, optional=(Steps, Converged, Status))
         traces[t] = []
         implementations[t] = optimiser(
             n_equality=len(nlp.equalities),
@@ -571,7 +531,6 @@ def drive(plan: Plan, tops, env, traces: dict, *, max_iter=MAX_ITER, optimiser=N
 
 def mda_env(configuration, cold=None):
     """`(state, env)`: the configuration's state and one MDA at its design."""
-    study = _study()
     cold = study.cold_state(configuration) if cold is None else cold
     state = state_of(configuration)
     model = study.machine_model(configuration)
@@ -584,7 +543,6 @@ def values(graph, state, given, env, design, start=None) -> OrderedMap:
     start from `start` (default the state), every other start and every cut copy from
     `env` at the place it copies (every mint stripped), anything else from the state,
     else `env`. What `study.block_values` does for SAND's top, for several."""
-    study = _study()
     start = {} if start is None else start
     started = study.starts(graph)
     out = {}
@@ -610,14 +568,11 @@ def values(graph, state, given, env, design, start=None) -> OrderedMap:
 
 def report(graph, out, top, trace) -> dict:
     """`status`, `iterations`, `objf`, `max_eq`, `min_ie` of one top off a run."""
-    contracts, _ = _drivers()
-    Steps, Converged, Status = contracts.Steps, contracts.Converged, contracts.Status
     node_ = graph[top]
-    reported = {role: np.asarray(out[slot[0]])
-                for role, slot in zip(node_.driver.contract.reports, node_.driver.reports, strict=True)}
+    reported = {role: np.asarray(out[slot[0]]) for role, slot in node_.driver.reports.items()}
     iterations = int(reported[Steps])
     status = ("converged" if reported[Converged] else "no-step" if not iterations
-              else "cap" if iterations >= MAX_ITER else "stopped")
+              else "cap" if iterations >= study.MAX_ITER else "stopped")
     objf, max_eq, min_ie = trace[-1][2:] if trace else (None, None, None)
     return {"status": status, "vmcon_status": int(reported[Status]), "iterations": iterations,
             "objf": objf, "max_eq": max_eq, "min_ie": min_ie}
@@ -625,7 +580,7 @@ def report(graph, out, top, trace) -> dict:
 
 def timed(graph, inputs) -> tuple:
     began = time.perf_counter()
-    out = _study().solve(graph, inputs)
+    out = study.solve(graph, inputs)
     jax.block_until_ready(jax.tree.leaves(list(out.values())))
     return out, time.perf_counter() - began
 
@@ -634,13 +589,12 @@ def number(out, place) -> float:
     return float(np.asarray(out[place]))
 
 
-def sand(configuration, cold=None, start=None, optimiser=None) -> dict:
+def sand(configuration, cold=None, start=None, optimiser=VmconDriver) -> dict:
     """The file's own problem under SAND (the base and SAND's recipe), solved by
     `optimiser` (the pin's VMCON by default): the SAND reference; from `start`
     (`{design variable: value}`) where given, else the file's start."""
     state = None if start is None else state_with(configuration, start)
-    optimiser = _drivers()[1].VmconDriver if optimiser is None else optimiser
-    return _study().study(configuration, "SAND", cold, state=state, optimiser=optimiser)
+    return study.study(configuration, "SAND", cold, state=state, optimiser=optimiser)
 
 
 def state_with(configuration, values) -> object:

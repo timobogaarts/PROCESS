@@ -5,7 +5,7 @@ scipy's own defaults (history `M` 5, regularisation `w0` 0.01, `alpha` 1, no lin
 search), `f_tol` 1e-6, and every ALC weight at `INITIAL_WEIGHT` 0.5. `benchmark.py`
 runs it; `alc.Coordinator` remains for the plain sweeps of the earlier runs.
 
-The same coordination as `alc.Coordinator` (contract `alc.AugmentedLagrangian`), driven
+The same coordination as `alc.Coordinator` (family `alc.AugmentedLagrangian`), driven
 differently. A sweep with the method-of-multipliers update is a map of the
 coordination's state,
 
@@ -50,7 +50,7 @@ import jax.numpy as jnp
 import numpy as np
 from jax.flatten_util import ravel_pytree
 
-from cottax.core.driven import Start, Steps
+from cottax.core.conditional import Start, Steps
 from functional_process.cottax.architectures.reading import PortDriver
 
 import alc as A
@@ -76,7 +76,7 @@ class _Failed(Exception):
     """A sweep failed, or returned a non-finite value, at the point asked."""
 
 
-class AndersonCoordinator(PortDriver[A.AugmentedLagrangian]):
+class AndersonCoordinator(PortDriver):
     """`scipy.optimize.anderson` on ALC's sweep map, as a host callback (module
     docstring). Fields as scipy names them where they are scipy's: `M` the history,
     `w0` its regularisation (not ALC's initial weight), `alpha` the initial Jacobian
@@ -99,8 +99,8 @@ class AndersonCoordinator(PortDriver[A.AugmentedLagrangian]):
     after each sweep, as `alc.Coordinator` calls it (`updated` always: every sweep
     updates `v`)."""
 
-    needs = frozenset({Start})
-    provides = frozenset({Steps})
+    family = A.AugmentedLagrangian
+    supports = (Steps,)
     computes = (Steps,)
 
     def read(self, posed, context) -> A.Sweep:

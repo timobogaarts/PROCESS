@@ -30,7 +30,7 @@ read of the downstream ones, the multipliers `v`, the weights `w` and the last C
 holds `copy = value`, `merit_seen = merit` and the consistency `c = 0`. The three
 disciplines are nested in it.
 
-**The drivers.** ALC's own contract, `AugmentedLagrangian`, with two drivers. Like any
+**The drivers.** ALC's own family, `AugmentedLagrangian`, with two drivers. Like any
 driver each reads the model's outputs every iteration (one sweep of the disciplines) and
 decides the next point from them. Each nested SLSQP starts from the same start in every
 sweep, not the last answer (FR-1).
@@ -80,13 +80,12 @@ from jax.tree_util import GetAttrKey
 import cottax.assemblies.jax as cx
 from cottax.assemblies.jax import Scope, V
 from cottax.core import FunctionalNode, Mint, Plan
-from cottax.core.driven import Start, Steps
-from cottax.core import Combine, Cut, Delete, Nest
+from cottax.core.conditional import DriverChoice, DriverFamily, Start, Steps
+from cottax.core import Cut, Delete, Nest
+from cottax.consumers.architectures import Combine
 from cottax.relational import Determine, Undetermine
 from cottax.core.realisation import implemented
 
-from cottax.core import kind_of
-from cottax.core.driven import DriverContract
 from functional_process.cottax.architectures.drivers import SlsqpDriver
 from functional_process.cottax.architectures.reading import PortDriver, Reading
 
@@ -327,7 +326,7 @@ def is_coordination(node) -> bool:
     """A coordination: no objective; some unknowns each on the left of one equality,
     moved to its right-hand side every sweep; the others (multipliers and weights) on
     none; every other relation an equality held at zero (the consistency)."""
-    node = kind_of(node)  # a contract is asked of the condition
+    node = getattr(node, "condition", node)  # a family is asked of the condition
     if not node.owns_inside or node.objectives:
         return False
     unknowns = set(node.unknowns)
@@ -337,18 +336,14 @@ def is_coordination(node) -> bool:
             and bool(held) and all(r.rhs is None for r in held))
 
 
-class AugmentedLagrangian(DriverContract):
-    """Answers a coordination (`is_coordination`) from a `Start`, reporting `reports`:
-    the moved unknowns to their right-hand sides, and the held conditions to zero by
-    the unknowns on no relation, which the driver updates from the held values.
-    ALC's own; not one of cottax's or the port's standard contracts."""
+class AugmentedLagrangian(DriverFamily):
+    """Answers a coordination (`is_coordination`) from a `Start`, reporting `Steps` if
+    asked: the moved unknowns to their right-hand sides, and the held conditions to zero
+    by the unknowns on no relation, which the driver updates from the held values.
+    ALC's own; not one of cottax's or the port's standard families."""
 
     accepts = staticmethod(is_coordination)
-    reports: tuple = ()
-
-    @property
-    def takes(self) -> tuple:
-        return (Start,)
+    requires, optional = (Start,), (Steps,)
 
 
 class Sweep(Reading):
@@ -366,7 +361,7 @@ class Sweep(Reading):
         return moved, held
 
 
-class Coordinator(PortDriver[AugmentedLagrangian]):
+class Coordinator(PortDriver):
     """ALC's driver (Tosserams, Etman & Rooda 2008, Section 5), on the coordination
     problem: it owns the copies, the multipliers `v` and the weights `w`, and holds the
     consistency `c = 0`. Each iteration is one sweep (every discipline solved in turn at
@@ -407,8 +402,8 @@ class Coordinator(PortDriver[AugmentedLagrangian]):
     """`f(sweep, max_abs_c, settled, updated, max_weight, max_abs_dv, merit) -> None` on
     the host after each sweep."""
 
-    needs = frozenset({Start})
-    provides = frozenset({Steps})
+    family = AugmentedLagrangian
+    supports = (Steps,)
     computes = (Steps,)
 
     def read(self, posed, context) -> Sweep:
@@ -483,7 +478,7 @@ def driven(configuration, d, cons, env, traces: dict, *, max_sweeps=MAX_SWEEPS,
         MULTIPLIER, WEIGHT, SEEN_MERIT, beta=beta, gamma=gamma, tolerance=tolerance,
         dual_tolerance=dual_tolerance, inner_tolerance=inner_tolerance,
         max_inner=max_inner, max_sweeps=max_sweeps, callback=log)
-    coordination = (COORDINATION, AugmentedLagrangian(reports=(Steps,)), driver)
+    coordination = (COORDINATION, DriverChoice(AugmentedLagrangian, (Steps,)), driver)
     return m, C.drive(p, tuple(PROBLEM.values()), env, traces, max_iter=max_iter,
                       optimiser=SlsqpDriver, also=(coordination,)).graph
 
@@ -528,8 +523,7 @@ def run(configuration, *, max_sweeps=MAX_SWEEPS, tolerance=TOLERANCE,
 
 
 def _report(graph, problem, role):
-    node = graph[problem]
-    return dict(zip(node.driver.contract.reports, node.driver.reports, strict=True))[role][0]
+    return graph[problem].driver.reports[role][0]
 
 
 def main(argv=None):
@@ -599,7 +593,7 @@ def main(argv=None):
 if __name__ == "__main__":
     # Run as the module `anderson` imports, not as `__main__`: a second copy of this
     # module would bring a second `AugmentedLagrangian`, which cottax rightly refuses as
-    # not the contract the coordination accepted.
+    # not the family the coordination accepted.
     import alc
 
     alc.main()
