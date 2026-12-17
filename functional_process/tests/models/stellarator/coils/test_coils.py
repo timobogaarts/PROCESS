@@ -3,13 +3,13 @@
 from types import MappingProxyType
 
 import cottax.assemblies.jax as cx
+from cottax.core import Dependencies
 import jax.numpy as jnp
 import numpy as np
 import pytest
 from cottax.core.frozen import OrderedMap
-from cottax.core import is_encloser, Plan
-from cottax.consumers.execution import CallableGraph, run
-from cottax.core import GraphWithValues
+from cottax.core import ConditionalNode, Plan
+from cottax.consumers.execution import GraphWithValues, run
 from cottax.assemblies.jax import V
 from cottax.relational import is_root_find
 
@@ -470,7 +470,7 @@ class TestIntersect(Tier2Contract):
 
 
 def _problems(graph):
-    return tuple(name for name, d in graph.definitions.items() if is_encloser(d))
+    return tuple(graph.definitions_of(ConditionalNode))
 
 
 def test_intersect_declares_a_body_and_a_root_find_problem():
@@ -480,7 +480,7 @@ def test_intersect_declares_a_body_and_a_root_find_problem():
     """
     graph = cx.absolute.declare(Intersect).graph
     assert len(graph.definitions) == 2
-    assert not graph.graph.is_acyclic
+    assert not Dependencies.of(graph).is_acyclic
     (problem,) = _problems(graph)
     assert is_root_find(graph[problem].condition)
 
@@ -524,16 +524,16 @@ def test_intersect_bisection_newton_polish_drives_to_the_same_answer_as_intersec
     (problem,) = _problems(graph)
     driven = (
         Plan(graph)
-        + SURFACE.assign(problem, IntersectRootFinding())
+        + SURFACE.assign(problem, IntersectRootFinding)
         + cx.absolute.implement({problem: IntersectBisectionNewtonPolish()})
     ).graph
     node = driven[problem]
-    slot = lambda role: node.driver.data[node.driver.contract.takes.index(role)][0]  # noqa: E731
+    slot = lambda role: node.driver.data[role][0]  # noqa: E731
     wp_width_r_path = cx.absolute.place(V.stellarator.wp_width_r)
     lhs_path = cx.absolute.place(V.stellarator.lhs)
     rhs_path = cx.absolute.place(V.stellarator.rhs)
     wp_width_r_min_path = cx.absolute.place(V.stellarator.wp_width_r_min)
-    callable_graph = CallableGraph(driven)
+    callable_graph = driven
 
     for sample in _intersect_samples():
         kwargs = sample.kwargs

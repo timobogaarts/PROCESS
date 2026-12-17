@@ -484,7 +484,7 @@ def test_calculate_effective_charge_ionisation_profiles_depends_on_plasma_compos
 
     h_path = absolute.place(V.impurity_radiation.f_nd_impurity_electron_array[0])
     he_path = absolute.place(V.impurity_radiation.f_nd_impurity_electron_array[1])
-    boundary_inputs = set(graph.graph.boundary_inputs)
+    boundary_inputs = set(graph.boundary_inputs)
     assert h_path not in boundary_inputs
     assert he_path not in boundary_inputs
 

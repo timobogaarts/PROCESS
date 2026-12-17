@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 
 from cottax.assemblies.jax import absolute
+from cottax.core import Dependencies
 from cottax.pytree import VarPath
 from jax.tree_util import GetAttrKey, SequenceKey
 
@@ -590,8 +591,8 @@ def problem_from_indat(input_file: str | Imported, switches: dict[str, int], mac
                 f"{len(equalities)} against {len(design)}"
             )
         return RootFinding(tuple(design), equalities, inequalities)
-    graph = absolute.declare(machine).graph.graph
-    reached = {p for n in graph.reach(tuple(design)) for p in graph[n].owns}
+    graph = absolute.declare(machine).graph
+    reached = {p for n in Dependencies.of(graph).reach(tuple(design)) for p in graph[n].owns}
     reached |= set(design)
 
     def constant(c) -> bool:

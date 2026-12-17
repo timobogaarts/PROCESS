@@ -14,7 +14,7 @@ from functional_process.cottax.architectures.reading import Gaps, GapsDriver
 from functional_process.models.stellarator.coils.coils import intersect
 
 
-class IntersectBisectionNewtonPolish(GapsDriver[IntersectRootFinding]):
+class IntersectBisectionNewtonPolish(GapsDriver):
     """Answering `Intersect`'s declared root find -- exactly the
     algorithm `intersect` (above) already uses: `optx.Bisection` over the curves'
     full x-overlap, then a few exact Newton corrections
@@ -28,8 +28,7 @@ class IntersectBisectionNewtonPolish(GapsDriver[IntersectRootFinding]):
     It never evaluates a gap: the curves are the statement, sampled.
     """
 
-    needs = frozenset({CurveX, CurveLhs, CurveRhs})
-    provides = frozenset()
+    family = IntersectRootFinding
     computes = ()
 
     def solve(self, gaps: Gaps, data):

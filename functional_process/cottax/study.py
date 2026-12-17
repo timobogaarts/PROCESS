@@ -25,14 +25,12 @@ import jax.numpy as jnp
 import numpy as np
 import cottax.assemblies.jax as cx
 from cottax.core.frozen import OrderedMap
-from cottax.core import Plan, Rename
-from cottax.core import is_driven, kind_of
-from cottax.consumers.execution import CallableGraph, run
+from cottax.core import ConditionalNode, Dependencies, Nesting, Plan, Rename
+from cottax.consumers.execution import GraphWithValues, Runnable, run
 from cottax.consumers.execution.interface_types import ConditionMap, Posed
-from cottax.assemblies.jax import RootFinding
+from cottax.assemblies.jax import GaussSeidel, GaussSeidelMinimal, RootFinding
 from cottax.relational.consumers.execution.jax_solvers import Newton, Picard
 from cottax.core import unminted
-from cottax.core import GaussSeidel, GaussSeidelMinimal, GraphWithValues
 from cottax.relational import Le, programme
 
 from functional_process.configurations import Configuration, Optimisation
@@ -40,9 +38,7 @@ from functional_process.cottax.architectures.contracts import (
     ROLE_PLACES,
     SURFACE,
     Converged,
-    PortFixedPointIteration,
     PortMinimisation,
-    PortRootFinding,
     Start,
     Status,
     Steps,
@@ -101,36 +97,47 @@ def driven(plan, fixed_point=picard):
     """`plan` with every problem not yet driven answered by its shape -- `fixed_point()`
     for a fixed point, Newton for a root find -- then the starts `SUPPLIED_STARTS` names
     read off the nodes that compute them."""
-    plan = plan + cx.Drive(
-        (fixed_point(), Newton()),
-        (PortFixedPointIteration(), PortRootFinding()),
-        ROLE_PLACES,
-    )
+    plan = plan + cx.Drive((fixed_point(), Newton()), ROLE_PLACES)
     return _supplied(plan)
+
+
+def is_driven(node) -> bool:
+    """A condition node with a driver."""
+    return isinstance(node, ConditionalNode) and node.driver is not None
+
+
+def condition_of(node):
+    """A condition node's condition; a condition as it is."""
+    return node.condition if isinstance(node, ConditionalNode) else node
+
+
+def start_places(node) -> tuple:
+    """The places `node`'s driver reads its `Start` at, one per unknown, in order; `()`
+    for a node not driven, or driven from no start."""
+    return node.driver.places.get(Start, ()) if is_driven(node) else ()
 
 
 def starts(graph) -> dict:
     """`{start place: the unknown it starts}` over every driven problem in `graph`."""
     pairs = {}
     for node in graph.definitions.values():
-        if is_driven(node) and Start in node.driver.contract.takes:
-            slot = node.driver.data[node.driver.contract.takes.index(Start)]
+        if slot := start_places(node):
             pairs.update(zip(slot, node.owns_inside, strict=True))
     return pairs
 
 
 def _supplied(plan):
     graph = plan.graph
-    owners = graph.graph.owners
+    deps = Dependencies.of(graph)
+    owners = deps.owner
     by_spelling = {v.spelling: v for v in owners}
     for name, node in graph.definitions.items():
-        if not (is_driven(node) and Start in node.driver.contract.takes):
+        if not (slot := start_places(node)):
             continue
-        slot = node.driver.data[node.driver.contract.takes.index(Start)]
         onto = []
         for start, unknown in zip(slot, node.owns_inside, strict=True):
             target = by_spelling.get(SUPPLIED_STARTS.get(unknown.spelling, ""))
-            if target is not None and owners[target] not in graph.graph.descendants([
+            if target is not None and owners[target] not in deps.descendants([
                 name
             ]):
                 onto.append((start, target))
@@ -176,7 +183,7 @@ def values(graph, state, given=OrderedMap(), cold=None) -> OrderedMap:
     started = starts(graph)
     cold = cold or {}
     out = {}
-    for var in graph.graph.boundary_inputs:
+    for var in graph.boundary_inputs:
         if var in given:
             out[var] = given[var]
             continue
@@ -197,10 +204,11 @@ def _run(graph, inputs):
 
 
 @functools.cache
-def proved(graph) -> CallableGraph:
-    """`graph` proved callable, once: the proof walks every node, which costs several
+def proved(graph):
+    """`graph` proved runnable, once: the proof walks every node, which costs several
     times a warm run of the graph itself."""
-    return CallableGraph(graph)
+    Runnable.prove(graph)
+    return graph
 
 
 def solve(graph, inputs) -> OrderedMap:
@@ -221,7 +229,7 @@ def cold_state(configuration: Configuration) -> dict:
     model = machine_model(configuration)
     mda = mda_graph(model, RULE)
     shaped = eqx.filter_eval_shape(
-        lambda v: run(GraphWithValues(CallableGraph(mda), v)),
+        lambda v: run(GraphWithValues(proved(mda), v)),
         values(mda, state, model.given),
     )
     zeros = {
@@ -283,7 +291,7 @@ def _architecture(arm: str, rule=RULE):
 
 
 def _is_bound(node, r) -> bool:
-    node = kind_of(node)  # a condition node is read through its condition
+    node = condition_of(node)  # a condition node is read through its condition
     fixed = lambda side: side is None or side in node.parameters  # noqa: E731
     return r.op is Le and (
         (r.rhs in node.unknowns and fixed(r.lhs))
@@ -296,7 +304,7 @@ def condition_scale(node, env, floor=1e-12) -> tuple:
     a copy of one of its unknowns, measured in `env` (an MDA at the same design): the
     coupling conditions an SQP reads in the unknowns' own units. A constraint or the
     merit is left at 1."""
-    node = kind_of(node)  # a condition node is read through its condition
+    node = condition_of(node)  # a condition node is read through its condition
     unknowns = {_place(u): u for u in node.unknowns}
     scales = []
     for r in node.relations:
@@ -328,7 +336,7 @@ def block_plan(
     """The problem under `arm`, every cycle cut by `rule` and every problem driven, as
     the plan that does it: the top by `optimiser` (or, for a root find, cottax's
     `Newton`), recording its iterates into `trace`. `optimiser` is a driver class, or a
-    partial of one, taking VMCON's fields. `reports`: whether the top's contract asks
+    partial of one, taking VMCON's fields. `reports`: whether the top's driver reports
     its steps, verdict and status back. `env` (an MDA at the design) scales the
     coupling conditions; `{}` leaves them at 1. `model` is `problem_model`'s, if made."""
     model = problem_model(configuration) if model is None else model
@@ -336,7 +344,7 @@ def block_plan(
     top = plan.graph[TOP]
     if isinstance(configuration.problem, Optimisation):
         nlp = programme(top.condition)
-        contract = PortMinimisation(reports=(Steps, Converged, Status) if reports else ())
+        family, optional = PortMinimisation, (Steps, Converged, Status) if reports else ()
         implementation = optimiser(
             n_equality=len(nlp.equalities),
             n_inequality=len(nlp.inequalities),
@@ -345,8 +353,9 @@ def block_plan(
             max_iter=MAX_ITER,
         )
     else:
-        contract, implementation = RootFinding(steps=reports), Newton()
-    plan = plan + SURFACE.assign(TOP, contract)
+        family, optional = RootFinding, (Steps,) if reports else ()
+        implementation = Newton()
+    plan = plan + SURFACE.assign(TOP, family, optional=optional)
     return driven(plan + cx.absolute.implement({TOP: implementation}))
 
 
@@ -375,9 +384,9 @@ def block_values(graph, state, given, env, design, nested_given: bool) -> Ordere
     anything else from the state, else `env`. `GIVEN_STARTS` applies to the starts of
     problems nested under the top where `nested_given`."""
     started = starts(graph)
-    top_starts = set(graph[TOP].driver.data[graph[TOP].driver.contract.takes.index(Start)])
+    top_starts = set(start_places(graph[TOP]))
     out = {}
-    for var in graph.graph.boundary_inputs:
+    for var in graph.boundary_inputs:
         if var in given:
             out[var] = given[var]
             continue
@@ -489,10 +498,7 @@ def answer(configuration: Configuration, assembled: Assembled) -> dict:
             **conditions(configuration, out),
         }
     top = graph[TOP]
-    reported = {
-        role: np.asarray(out[slot[0]])
-        for role, slot in zip(top.driver.contract.reports, top.driver.reports, strict=True)
-    }
+    reported = {role: np.asarray(out[slot[0]]) for role, slot in top.driver.reports.items()}
     iterations = int(reported[Steps])
     x = tuple(float(np.asarray(out[u])) for u in problem_.design)
     if isinstance(problem_, Optimisation):
@@ -534,23 +540,24 @@ def study(configuration: Configuration, arm: str, cold=None, **how) -> dict:
 def before(graph, inputs, problem=TOP) -> dict:
     """`inputs` and every place computed before `problem`'s cycle, run once: what the
     cycle reads from outside. `problem` is outermost."""
-    cycle = set(graph.cycle_of(problem))
-    upstream = [n for n in graph.graph.ancestors(cycle) if n not in cycle]
+    cycle = set(Nesting.of(graph).cycle_of(problem))
+    upstream = [n for n in Dependencies.of(graph).ancestors(cycle) if n not in cycle]
     env = dict(inputs)
     if upstream:
         sub = graph.subgraph(upstream)
         env.update(
-            solve(sub, OrderedMap((v, inputs[v]) for v in sub.graph.boundary_inputs))
+            solve(sub, OrderedMap((v, inputs[v]) for v in sub.boundary_inputs))
         )
     return env
 
 
 class Interior(ConditionMap):
     """A problem's conditions as a function of its unknowns at a fixed context: one run
-    of its interior (`graph.interior(problem)`, proved callable), the conditions read
+    of its interior (`Nesting.of(graph).interior(problem)`, proved runnable), the conditions read
     off every place. A value: it hashes and compares by its graph and places."""
 
-    interior: CallableGraph
+    interior: object
+    """The interior, proved runnable."""
     unknowns: tuple
     context_places: tuple
     """What the interior reads from outside, the unknowns aside, then what the condition
@@ -561,22 +568,22 @@ class Interior(ConditionMap):
     @classmethod
     def of(cls, graph, problem) -> "Interior":
         node = graph[problem]
-        interior = graph.interior(problem)
+        interior = Nesting.of(graph).interior(problem)
         solved = set(node.owns_inside)
-        produced = set(interior.graph.owned_variables)
+        produced = set(interior.owned_variables)
         fixed = tuple(
             dict.fromkeys(
                 p
-                for p in (*interior.graph.boundary_inputs, *node.condition.reads)
+                for p in (*interior.boundary_inputs, *node.condition.reads)
                 if p not in solved and p not in produced
             )
         )
-        return cls(CallableGraph(interior), node.owns_inside, fixed, node.condition.reads)
+        return cls(proved(interior), node.owns_inside, fixed, node.condition.reads)
 
     def __call__(self, unknowns, context) -> tuple:
         given = dict(zip(self.context_places, context, strict=True))
         given.update(zip(self.unknowns, unknowns, strict=True))
-        inputs = self.interior.graph.graph.boundary_inputs
+        inputs = self.interior.boundary_inputs
         ran = run(GraphWithValues(self.interior, OrderedMap((p, given[p]) for p in inputs)))
         return tuple(ran[p] if p in ran else given[p] for p in self.conditions)
 
@@ -589,12 +596,9 @@ def posed(graph, inputs, problem=TOP) -> tuple:
     node = graph[problem]
     conditions_ = Interior.of(graph, problem)
     fixed = conditions_.context_places
-    data = {
-        role: tuple(env[p] for p in slot)
-        for role, slot in zip(node.driver.contract.takes, node.driver.data, strict=True)
-    }
+    data = {role: tuple(env[p] for p in slot) for role, slot in node.driver.data.items()}
     return (
-        Posed(node.condition, node.driver.contract.reports, conditions_, fixed),
+        Posed(node.condition, tuple(node.driver.reports), conditions_, fixed),
         tuple(env[p] for p in fixed),
         data,
     )

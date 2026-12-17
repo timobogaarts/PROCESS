@@ -19,6 +19,7 @@ import functools
 
 import pytest
 from cottax.assemblies.jax import N, absolute, solve
+from cottax.core import Dependencies
 from cottax.core.realisation import is_implemented
 from cottax.relational import is_fixed_point
 
@@ -1074,7 +1075,7 @@ def test_cplife_avail_occupants_are_acyclic_and_own_cplife(occupant):
     assert is_implemented(body)
     assert set(node.function_outputs) == {CPLIFE_VAR}
     assert CPLIFE_VAR not in set((r.place for r in node.function_reads))
-    assert graph.graph.is_acyclic
+    assert Dependencies.of(graph).is_acyclic
 
 
 def test_cplife_avail_st_to_graph_assembles():
@@ -1092,7 +1093,7 @@ def test_cplife_avail_st_to_graph_assembles():
     assert is_implemented(body)
     assert is_fixed_point(solved.condition)
     assert solved.owns == (CPLIFE_VAR,)
-    assert graph.graph.is_acyclic
+    assert Dependencies.of(graph).is_acyclic
 
 
 @pytest.mark.parametrize(
@@ -1120,7 +1121,7 @@ def test_avail_and_cplife_avail_compose_without_ownership_conflict():
     graph = absolute.declare(cplife_node, avail_node).graph
     assert is_implemented(graph[_name(avail_node)])
     assert CPLIFE_VAR not in set((r.place for r in avail_node.function_reads))
-    assert graph.graph.is_acyclic
+    assert Dependencies.of(graph).is_acyclic
 
 
 def test_avail_st_and_cplife_avail_st_compose_without_ownership_conflict():
@@ -1131,4 +1132,4 @@ def test_avail_st_and_cplife_avail_st_compose_without_ownership_conflict():
     avail_st_node = AvailStNeutronFluenceSphericalTokamakSuperconducting
     graph = absolute.declare(cplife_node, avail_st_node).graph
     assert is_implemented(graph[_name(avail_st_node)])
-    assert graph.graph.is_acyclic
+    assert Dependencies.of(graph).is_acyclic

@@ -63,9 +63,10 @@ def node(name, d) -> dict:
             out["body"] = body(implementation_of(d))
             out["settings"] = settings(implementation_of(d))
         if getattr(d, "driver", None) is not None:
-            out["driver"] = type(d.driver.contract).__name__
-            out["data"] = [[place(p) for p in slot] for slot in d.driver.data]
-            out["reports"] = [[place(p) for p in slot] for slot in d.driver.reports]
+            out["driver"] = d.driver.family.__name__
+            out["data"] = {r.__name__: [place(p) for p in ps] for r, ps in d.driver.data.items()}
+            out["reports"] = {r.__name__: [place(p) for p in ps]
+                              for r, ps in d.driver.reports.items()}
         inner = next((getattr(d, f) for f in ("node", "function", "condition")
                       if dataclasses.is_dataclass(d) and f in {x.name for x in dataclasses.fields(d)}),
                      None)

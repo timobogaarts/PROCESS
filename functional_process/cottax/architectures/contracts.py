@@ -1,22 +1,31 @@
-"""What the port's drivers answer, as cottax contracts: the kind of problem, the data
-each takes and the reports it makes. The algorithms are in `drivers.py`, each a
-`DriverImplementation` of one of these.
+"""What the port's drivers answer, as cottax driver families: the kind of problem each
+accepts, the data each requires and what it may optionally take or report. The algorithms
+are in `drivers.py`, each a `DriverImplementation` serving one of these.
 
-A contract's reports are what the graph holds a place for, so they are the contract's,
-chosen where a problem is driven; an implementation computes what it can.
+A family is a class, never built; a driver is the family with a place per role it holds,
+chosen where a problem is driven (`SURFACE.assign(problem, family, optional=...)`). A role
+it holds is one it reads or reports at; a backend serves the family, and `supports` what of
+its optional roles it can.
+
+The port's root finds, fixed points and the optimisation reuse cottax's own families where
+a cottax backend runs them (`cx.RootFinding` and `cx.FixedPointIteration`: cottax's
+`Newton` and `Picard`, and the port's `SweepDriver`), and are the port's own where only a
+port backend reports what the port asks (`Converged`, `Status`).
 """
 
 import dataclasses
 
-from cottax.core.driven import DriverContract, PerProblem, PerUnknown, Role, Start, Steps
+from cottax.core.conditional import (
+    DriverFamily,
+    PerCondition,
+    PerUnknown,
+    Side,
+    Start,
+    Steps,
+)
 from cottax.core.frozen import OrderedMap
 import cottax.assemblies.jax as cx
-from cottax.assemblies.jax import (
-    ConstrainedMinimiser,
-    FixedPointIterator,
-    RootFinder,
-)
-from cottax.relational import is_root_find
+from cottax.relational import is_equalities, is_optimise, is_root_find
 
 from functional_process.cottax.architectures import mints
 
@@ -28,7 +37,6 @@ __all__ = [
     "CurveRhs",
     "CurveX",
     "IntersectRootFinding",
-    "PortFixedPointIteration",
     "PortMinimisation",
     "PortRootFinding",
     "ROLE_PLACES",
@@ -40,29 +48,41 @@ __all__ = [
 ]
 
 
-class Converged(PerProblem):
+class Converged(PerCondition):
     """Reported: whether the driver's own convergence test passed."""
 
+    side = Side.OUT
 
-class Status(PerProblem):
+
+class Status(PerCondition):
     """Reported: the driver's own exit code (each driver's codes are its own)."""
+
+    side = Side.OUT
 
 
 class Bracket(PerUnknown):
     """A first guess of an interval holding the unknown's root, `(lower, upper)`: where
     a bracketing driver looks first, not a wall. Changes the path, not the answer."""
 
+    side = Side.IN
+
 
 class CurveX(PerUnknown):
     """The x samples of the two curves whose crossing the unknown is."""
+
+    side = Side.IN
 
 
 class CurveLhs(PerUnknown):
     """The left curve's values at `CurveX`."""
 
+    side = Side.IN
+
 
 class CurveRhs(PerUnknown):
     """The right curve's values at `CurveX`."""
+
+    side = Side.IN
 
 
 ROLE_PLACES = cx.absolute.role_places | cx.RolePlaces(
@@ -75,73 +95,46 @@ ROLE_PLACES = cx.absolute.role_places | cx.RolePlaces(
         (CurveRhs, mints.CurveRhs()),
     ))
 )
-"""Where every role a port contract takes or reports goes: the shipped surface's rules
+"""Where every role a port family takes or reports goes: the shipped surface's rules
 (`Start`, `Steps`, ...) and one per port role, at `^<role>` as before cottax asked a rule."""
 
 SURFACE = dataclasses.replace(cx.absolute, role_places=ROLE_PLACES)
-"""`cx.absolute` placing the port's roles too: `SURFACE.assign(problem, contract)`."""
+"""`cx.absolute` placing the port's roles too: `SURFACE.assign(problem, family, optional=...)`."""
 
 
-def is_single_unknown_root_find(node) -> bool:
+def is_single_unknown_root_find(condition) -> bool:
     """`is_root_find`, and exactly one unknown -- what a bracketed root find answers.
-    Whether that unknown is a scalar is a fact about its value, not the node, and is
+    Whether that unknown is a scalar is a fact about its value, not the condition, and is
     checked at the call.
     """
-    return is_root_find(node) and len(node.unknowns) == 1
+    return is_root_find(condition) and len(condition.unknowns) == 1
 
 
-class PortRootFinding(RootFinder):
-    """Equalities from a `Start`, reporting `reports`."""
+class PortRootFinding(DriverFamily):
+    """Equalities from a `Start`, reporting any of `Steps`, `Converged`, `Status`."""
 
-    reports: tuple[type[Role], ...] = ()
-
-    @property
-    def takes(self) -> tuple[type[Role], ...]:
-        return (Start,)
+    accepts = staticmethod(is_equalities)
+    requires, optional = (Start,), (Steps, Converged, Status)
 
 
-class PortFixedPointIteration(FixedPointIterator):
-    """`u = g(u)` from a `Start`, reporting `reports`."""
+class PortMinimisation(DriverFamily):
+    """One objective, with or without relations, from a `Start`, reporting any of
+    `Steps`, `Converged`, `Status`."""
 
-    reports: tuple[type[Role], ...] = ()
-
-    @property
-    def takes(self) -> tuple[type[Role], ...]:
-        return (Start,)
+    accepts = staticmethod(is_optimise)
+    requires, optional = (Start,), (Steps, Converged, Status)
 
 
-class PortMinimisation(ConstrainedMinimiser):
-    """One objective, with or without relations, from a `Start`, reporting `reports`."""
-
-    reports: tuple[type[Role], ...] = ()
-
-    @property
-    def takes(self) -> tuple[type[Role], ...]:
-        return (Start,)
-
-
-class BracketedRootFinding(DriverContract):
-    """A single-unknown root find answered by bracketing, from a `Start` and, if
-    `bracket`, a `Bracket`."""
+class BracketedRootFinding(DriverFamily):
+    """A single-unknown root find answered by bracketing, from a `Start` and, if placed, a
+    `Bracket`; reporting any of `Steps`, `Converged`, `Status`."""
 
     accepts = staticmethod(is_single_unknown_root_find)
-    reports: tuple[type[Role], ...] = ()
-    bracket: bool = False
-
-    @property
-    def takes(self) -> tuple[type[Role], ...]:
-        return (Start, Bracket) if self.bracket else (Start,)
+    requires, optional = (Start,), (Bracket, Steps, Converged, Status)
 
 
-class IntersectRootFinding(DriverContract):
+class IntersectRootFinding(DriverFamily):
     """A root find that is the crossing of two sampled curves, taking the samples."""
 
     accepts = staticmethod(is_root_find)
-
-    @property
-    def takes(self) -> tuple[type[Role], ...]:
-        return (Start, CurveX, CurveLhs, CurveRhs)
-
-    @property
-    def reports(self) -> tuple[type[Role], ...]:
-        return ()
+    requires = (Start, CurveX, CurveLhs, CurveRhs)

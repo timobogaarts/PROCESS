@@ -26,10 +26,11 @@ import numpy as np
 import optimistix as optx
 import pytest
 import cottax.assemblies.jax as cx
-from cottax.core import GraphWithValues, enclosers
+from cottax.core import Dependencies
+from cottax.core import enclosers
 from cottax.core.frozen import OrderedMap
 from cottax.core import Plan
-from cottax.consumers.execution import CallableGraph, run
+from cottax.consumers.execution import GraphWithValues, run
 from cottax.assemblies.jax import N, absolute
 from cottax.relational import is_root_find
 
@@ -941,8 +942,8 @@ def test_winding_pack_intersect_pair_assembles_around_the_root_find():
     graph = absolute.declare({"pre": pre, "Intersect": Intersect}).graph
     assert graph.definitions
     assert len(graph.definitions) == 3  # pre's 1 + Intersect's 2 (body + RootFind)
-    assert not graph.graph.is_acyclic
-    blocks = [graph.subgraph(c) for c in graph.graph.components]
+    assert not Dependencies.of(graph).is_acyclic
+    blocks = [graph.subgraph(c) for c in Dependencies.of(graph).components]
     (block,) = [b for b in blocks if enclosers(b.definitions)]
     assert tuple(is_root_find(block[p].condition) for p in enclosers(block.definitions)) == (True,)
 
@@ -975,8 +976,8 @@ def test_the_combined_cycle_forms_on_bi2212_and_on_no_other_material():
         "WindingPackTotalSizePost": post,
     }).graph
     assert len(graph.definitions) == 4  # pre's 1 + Intersect's 2 + post's 1
-    assert not graph.graph.is_acyclic
-    (cycle,) = graph.graph.cycles
+    assert not Dependencies.of(graph).is_acyclic
+    (cycle,) = Dependencies.of(graph).cycles
     assert {n.spelling for n in cycle} == {
         "['Bi2212WindingPackIntersectInputs']",
         "['Intersect']",
@@ -993,14 +994,14 @@ def test_the_combined_cycle_forms_on_bi2212_and_on_no_other_material():
             "WindingPackTotalSizePost": post,
         }).graph
         assert len(graph.definitions) == 4
-        (cycle,) = graph.graph.cycles
+        (cycle,) = Dependencies.of(graph).cycles
         assert {n.spelling for n in cycle} == {
             "['Intersect']",
             "^solve['Intersect']",
         }, material
 
 
-class _GenericBisectionRootFind(GapsDriver[PortRootFinding]):
+class _GenericBisectionRootFind(GapsDriver):
     """Test-only `GapsDriver` answering a root find generically, through the gap the
     reading hands back and nothing else.
 
@@ -1026,8 +1027,7 @@ class _GenericBisectionRootFind(GapsDriver[PortRootFinding]):
     lower: float
     upper: float
 
-    needs = frozenset()
-    provides = frozenset()
+    family = PortRootFinding
     computes = ()
 
     def solve(self, gaps, data):
@@ -1112,19 +1112,19 @@ def test_winding_pack_intersect_driven_matches_the_pure_function():
     problem = cx.absolute.node(cx.solve(N["Intersect"]))
     driven = (
         Plan(graph)
-        + SURFACE.assign(problem, PortRootFinding())
+        + SURFACE.assign(problem, PortRootFinding)
         + cx.absolute.implement({problem: driver})
     ).graph
-    # The contract takes a `Start`, at `^start.stellarator.wp_width_r_min`; bisection
+    # The family takes a `Start`, at `^start.stellarator.wp_width_r_min`; bisection
     # reads only its shape, so the bracket's midpoint.
-    (start,) = driven[problem].driver.data[driven[problem].driver.contract.takes.index(Start)]
+    (start,) = driven[problem].driver.data[Start]
     env[start] = jax.numpy.asarray(0.5 * (driver.lower + driver.upper))
     # A value at exactly each input: the materials this occupant does not read are left
     # out (a run refuses a value the graph neither reads nor computes).
-    inputs = driven.graph.boundary_inputs
+    inputs = driven.boundary_inputs
     out = run(
         GraphWithValues(
-            CallableGraph(driven),
+            driven,
             OrderedMap({p: v for p, v in env.items() if p in inputs}),
         )
     )

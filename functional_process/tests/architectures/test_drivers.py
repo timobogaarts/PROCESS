@@ -1,5 +1,5 @@
-"""The port's drivers: a fixed point declared through the model surface under the port's
-contract, answered by cottax's `Picard`, end to end through `run`; VMCON's design
+"""The port's drivers: a fixed point declared through the model surface under cottax's
+`FixedPointIteration` family, answered by cottax's `Picard`, end to end through `run`; VMCON's design
 scaling; and the SQP drivers' refusal of an objective the design cannot move.
 """
 
@@ -9,16 +9,14 @@ import numpy as np
 import pytest
 from cottax.core.frozen import OrderedMap
 from cottax.core import Plan
-from cottax.consumers.execution import CallableGraph, run
-from cottax.core import GraphWithValues
+from cottax.consumers.execution import GraphWithValues, run
 from cottax.relational.consumers.execution.jax_solvers import Picard
-from cottax.assemblies.jax import N, Scope, V
+from cottax.assemblies.jax import FixedPointIteration, N, Scope, V
 from cottax.relational import Eq, Relation
 from jax.tree_util import GetAttrKey
 
 from functional_process.cottax.architectures.contracts import (
     SURFACE,
-    PortFixedPointIteration,
     Start,
 )
 from functional_process.cottax.architectures.drivers import _refuse_inert_objective
@@ -45,7 +43,7 @@ Relax = toy.fixed_point(relax, "u")
 
 def test_picard_driver_drives_a_fixed_point_node_end_to_end():
     """The driver through everything the port actually runs: the model surface, the
-    contract assigned, the driver implemented, cottax's `run`. `u = 0.5u + 3` has the
+    family assigned, the driver implemented, cottax's `run`. `u = 0.5u + 3` has the
     exact fixed point `u = 6`, so the answer is hand-computable and the test is about
     the wiring, not about a model.
     """
@@ -53,15 +51,15 @@ def test_picard_driver_drives_a_fixed_point_node_end_to_end():
     problem = cx.absolute.node(cx.solve(N["relax"]))
     driven = (
         Plan(graph)
-        + SURFACE.assign(problem, PortFixedPointIteration())
+        + SURFACE.assign(problem, FixedPointIteration)
         + cx.absolute.implement({problem: Picard(rtol=1e-12, atol=1e-14)})
     ).graph
     # The start is read at the problem's own `Start` place (`^start.toy.u`), not at the
     # unknown's name: writing the latter would be seeding the answer.
-    (start,) = driven[problem].driver.data[driven[problem].driver.contract.takes.index(Start)]
+    (start,) = driven[problem].driver.data[Start]
     out = run(
         GraphWithValues(
-            CallableGraph(driven),
+            driven,
             OrderedMap({start: jnp.asarray(0.0), toy.place("k"): jnp.asarray(3.0)}),
         )
     )

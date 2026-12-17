@@ -22,7 +22,6 @@ from typing import Any
 
 import jax
 from cottax.core.frozen import AbstractClassVar, Frozen
-from cottax.core.driven import DriverContract
 from cottax.consumers.execution.interface_types import ByRole, Context, Posed, Unknowns
 from cottax.consumers.execution.interface import DriverImplementation
 from cottax.assemblies.jax import Box, NotSquare, box
@@ -154,11 +153,12 @@ class NextValues(Reading):
         return tuple(at[update[u]] for u in self.unknowns)
 
 
-class PortDriver[D: DriverContract](DriverImplementation[D]):
+class PortDriver(DriverImplementation):
     """
     The level the port's drivers implement: a reading of the posed problem (`read`), then
     `solve(reading, data)`, which returns the unknowns and then one value per role in
-    `computes`. What the contract asks back (`posed.reports`) is taken from those.
+    `computes`. What the driver reports at (`posed.reports`) is taken from those. A final
+    names the `family` it serves and `supports` what of its optional roles it can.
     """
 
     computes: AbstractClassVar[tuple]
@@ -179,14 +179,14 @@ class PortDriver[D: DriverContract](DriverImplementation[D]):
         return answer[:n], {role: (reported[role],) for role in posed.reports}
 
 
-class GapsDriver[D: DriverContract](PortDriver[D]):
+class GapsDriver(PortDriver):
     """A port driver reading every relation as a gap."""
 
     def read(self, posed: Posed, context: Context) -> Gaps:
         return Gaps(posed, context)
 
 
-class IterationDriver[D: DriverContract](PortDriver[D]):
+class IterationDriver(PortDriver):
     """A port driver reading `u = g(u)` as where each unknown goes next."""
 
     def read(self, posed: Posed, context: Context) -> NextValues:

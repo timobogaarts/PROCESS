@@ -1,5 +1,5 @@
-"""The port's drivers: each a cottax `DriverImplementation` of a contract in
-`contracts.py`, reading the posed problem one of two ways (`reading.py`). A root find or
+"""The port's drivers: each a cottax `DriverImplementation` serving a family in
+`contracts.py` (or cottax's own `FixedPointIteration`), reading the posed problem one of two ways (`reading.py`). A root find or
 an optimisation reads every relation as a gap, `lhs - rhs` (`GapsDriver`, handed a
 `Gaps`: `gaps(*x)` is `(objectives, one gap per relation)`); a fixed point reads
 `u = g(u)`'s next value (`IterationDriver`, handed a `NextValues`). Nothing below reads
@@ -13,6 +13,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
+from cottax.assemblies.jax import FixedPointIteration
 from cottax.relational import Le
 from cottax.pytree import VarPath
 from jax.flatten_util import ravel_pytree
@@ -21,7 +22,6 @@ from functional_process.cottax.architectures.contracts import (
     Bracket,
     BracketedRootFinding,
     Converged,
-    PortFixedPointIteration,
     PortMinimisation,
     PortRootFinding,
     Start,
@@ -551,7 +551,7 @@ def start_from(data, driver_name: str, conditions) -> tuple:
     return start
 
 
-class SlsqpDriver(GapsDriver[PortMinimisation]):
+class SlsqpDriver(GapsDriver):
     """`scipy.optimize.minimize(method="SLSQP")` answering `Optimise`, on exactly the
     problem `VmconDriver` receives.
 
@@ -572,8 +572,8 @@ class SlsqpDriver(GapsDriver[PortMinimisation]):
     callback: object = None
     """`f(iteration, x_unscaled) -> None`, or `None`."""
 
-    needs = frozenset({Start})
-    provides = frozenset({Steps, Converged, Status})
+    family = PortMinimisation
+    supports = (Steps, Converged, Status)
     computes = (Steps, Converged, Status)
 
     def solve(self, gaps: Gaps, data) -> tuple:
@@ -751,9 +751,11 @@ class SlsqpDriver(GapsDriver[PortMinimisation]):
         return _sqp_callback(conditions, start, host)
 
 
-class NewtonDriver(GapsDriver[PortRootFinding]):
+class NewtonDriver(GapsDriver):
     """The level of this port's Newtons: equalities from a `Start`, inverting the gaps,
     so as many numbers in them as in the unknowns (`require_square`, at the start)."""
+
+    family = PortRootFinding
 
 
 def _usable(start) -> bool:
@@ -860,8 +862,7 @@ class SafeguardedNewtonDriver(NewtonDriver):
     seed: object = None
     """`f(Gaps) -> tuple` giving one starting value per unknown, or `None`."""
 
-    needs = frozenset({Start})
-    provides = frozenset({Steps, Converged, Status})
+    supports = (Steps, Converged, Status)
     computes = (Steps, Converged, Status)
 
     def solve(self, gaps: Gaps, data) -> tuple:
@@ -997,7 +998,7 @@ def _count(value):
     return jnp.asarray(value, dtype=jnp.int32)
 
 
-class BracketedRootDriver(GapsDriver[BracketedRootFinding]):
+class BracketedRootDriver(GapsDriver):
     """A **single-unknown** `RootFind` answered by a bracketed method, so that it
     converges from any start: find two points where the residual changes sign, then
     Newton inside the bracket with bisection as the fallback (`rtsafe`), then the
@@ -1014,8 +1015,8 @@ class BracketedRootDriver(GapsDriver[BracketedRootFinding]):
     would (Numerical Recipes' `rtsafe` rule), so the tail is quadratic and the head is
     safe.
 
-    **The bracket.** The first pair tried is the `Bracket` datum when the contract
-    takes one (the file's `boundl`/`boundu`), else `(x0 / growth, x0 * growth)`. Where the residual has one sign over that pair the
+    **The bracket.** The first pair tried is the `Bracket` datum when the driver
+    holds one (the file's `boundl`/`boundu`), else `(x0 / growth, x0 * growth)`. Where the residual has one sign over that pair the
     pair is widened geometrically -- the lower end divided by `growth`, the upper
     multiplied -- up to `max_expansions` times, and the first widening that crosses
     zero becomes the bracket, tightened to the two adjacent points. Bounds are a first
@@ -1073,8 +1074,8 @@ class BracketedRootDriver(GapsDriver[BracketedRootFinding]):
     if the residual is still above tolerance.
     """
 
-    needs = frozenset({Start})
-    provides = frozenset({Steps, Converged, Status})
+    family = BracketedRootFinding
+    supports = (Bracket, Steps, Converged, Status)
     computes = (Steps, Converged, Status)
 
     def solve(self, gaps: Gaps, data) -> tuple:
@@ -1261,7 +1262,7 @@ class BracketedRootDriver(GapsDriver[BracketedRootFinding]):
         return (*unravel(jnp.reshape(u * scale, (1,))), steps, converged, status)
 
 
-class SweepDriver(IterationDriver[PortFixedPointIteration]):
+class SweepDriver(IterationDriver):
     """One application of a `FixedPoint`'s map, `u <- g(u)`, and no test of convergence.
 
     Not a solver: what one pass of PROCESS's own pipeline does to its coupling
@@ -1270,15 +1271,15 @@ class SweepDriver(IterationDriver[PortFixedPointIteration]):
     models before it in call order just left it, which is where PROCESS starts too.
     """
 
-    needs = frozenset({Start})
-    provides = frozenset()
+    family = FixedPointIteration
+    supports = ()
     computes = ()
 
     def solve(self, next_values: NextValues, data) -> tuple:
         return next_values(*data[Start])
 
 
-class VmconDriver(GapsDriver[PortMinimisation]):
+class VmconDriver(GapsDriver):
     """PROCESS's own SQP (`pyvmcon`) answering `Optimise`, fed `jax.jacfwd` instead of
     finite differences.
 
@@ -1318,8 +1319,8 @@ class VmconDriver(GapsDriver[PortMinimisation]):
     *unscaled* coordinates, or `None`.
     """
 
-    needs = frozenset({Start})
-    provides = frozenset({Steps, Converged, Status})
+    family = PortMinimisation
+    supports = (Steps, Converged, Status)
     computes = (Steps, Converged, Status)
 
     def solve(self, gaps: Gaps, data) -> tuple:

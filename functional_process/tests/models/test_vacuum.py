@@ -21,17 +21,17 @@ but reached on the tokamak (`caller.py:331`), which adds two more units here:
 from types import MappingProxyType
 
 import cottax.assemblies.jax as cx
+from cottax.core import Dependencies
 import jax
 import jax.numpy as jnp
 import numpy as np
 import optimistix as optx
 import pytest
 from cottax.core.frozen import OrderedMap
-from cottax.core import Combine, Plan
-from cottax.core.driven import DriverContract
-from cottax.consumers.execution import CallableGraph, run
-from cottax.core import GraphWithValues
-from cottax.assemblies.jax import N
+from cottax.core import Plan
+from cottax.core.conditional import DriverFamily
+from cottax.consumers.execution import GraphWithValues, run
+from cottax.assemblies.jax import Combine, N
 from cottax.core.realisation import is_implemented
 from cottax.relational import Eq, RelationalCondition, is_feasibility, is_root_find
 
@@ -189,7 +189,7 @@ class TestSolveDuctDiameter(Tier2Contract):
     samples = FROM_FILE
 
 
-class _NewtonRootFindDriver(GapsDriver[PortRootFinding]):
+class _NewtonRootFindDriver(GapsDriver):
     """Test-only `GapsDriver` for `RootFind`, wrapping the exact algorithm
     `solve_duct_diameter` already uses: `jax.grad`-based Newton inside a
     `jax.lax.while_loop`, same default `max_iter=100`/`tol=1e-10`, same single fixed
@@ -203,8 +203,7 @@ class _NewtonRootFindDriver(GapsDriver[PortRootFinding]):
     `solve_duct_diameter` itself -- not a general-purpose Newton driver.
     """
 
-    needs = frozenset({Start})
-    provides = frozenset()
+    family = PortRootFinding
     computes = ()
 
     max_iter: int = 100
@@ -239,17 +238,17 @@ _ROOT_FIND = N["DuctDiameterRootFind"]
 """Where `DuctDiameterRootFind`'s body is bound; its problem is `cx.absolute.node(cx.solve(...))` of it."""
 
 
-def _drive(graph, at, contract, implementation, starts):
-    """`graph` with `at` assigned `contract` and implemented by `implementation`, proved
-    callable, and the inputs its `Start` data takes: `starts[i]` at the start place of
+def _drive(graph, at, family, implementation, starts):
+    """`graph` with `at` assigned `family` and implemented by `implementation`, proved
+    runnable, and the inputs its `Start` data takes: `starts[i]` at the start place of
     unknown `i`.
     """
     driven = (
-        Plan(graph) + SURFACE.assign(at, contract) + cx.absolute.implement({at: implementation})
+        Plan(graph) + SURFACE.assign(at, family) + cx.absolute.implement({at: implementation})
     ).graph
     node = driven[cx.absolute.node(at)]
-    places = node.driver.data[node.driver.contract.takes.index(Start)]
-    return CallableGraph(driven), {
+    places = node.driver.data[Start]
+    return driven, {
         p: jnp.asarray(v) for p, v in zip(places, starts, strict=True)
     }
 
@@ -259,7 +258,7 @@ def _duct_diameter_root_find_driven():
     return _drive(
         cx.absolute.declare({"DuctDiameterRootFind": DuctDiameterRootFind}).graph,
         cx.absolute.node(cx.solve(_ROOT_FIND)),
-        PortRootFinding(),
+        PortRootFinding,
         _NewtonRootFindDriver(),
         (1.0,),
     )
@@ -377,8 +376,8 @@ def test_duct_feasibility_forms_one_combined_cycle_with_the_root_find():
     """
     graph = _duct_feasibility_graph()
     assert len(graph.definitions) == 4
-    assert not graph.graph.is_acyclic
-    (cycle,) = graph.graph.cycles
+    assert not Dependencies.of(graph).is_acyclic
+    (cycle,) = Dependencies.of(graph).cycles
     assert {n.spelling for n in cycle} == {
         "['DuctFeasibility']",
         "['DuctFeasibilityConditions']",
@@ -402,30 +401,23 @@ def test_duct_feasibility_joins_algebraically_with_the_root_find_problem():
     assert is_feasibility(feasibility)
     assert is_root_find(root_find_problem)
 
-    joined = feasibility + root_find_problem
+    joined = feasibility.join(root_find_problem)
     assert is_feasibility(joined)
     assert joined.unknowns == feasibility.unknowns + root_find_problem.unknowns
     assert joined.relations == feasibility.relations + root_find_problem.relations
     assert joined.reads_inside == feasibility.reads_inside + root_find_problem.reads_inside
 
 
-class _FeasibilityFinding(DriverContract):
-    """Test-only contract: a `Feasibility`, from a `Start`, reporting nothing. None of
-    the port's contracts accepts a feasibility problem without an objective.
+class _FeasibilityFinding(DriverFamily):
+    """Test-only family: a `Feasibility`, from a `Start`, reporting nothing. None of
+    the port's families accepts a feasibility problem without an objective.
     """
 
     accepts = staticmethod(is_feasibility)
-
-    @property
-    def takes(self):
-        return (Start,)
-
-    @property
-    def reports(self):
-        return ()
+    requires = (Start,)
 
 
-class _MeritFunctionFeasibilityDriver(GapsDriver[_FeasibilityFinding]):
+class _MeritFunctionFeasibilityDriver(GapsDriver):
     """Test-only `GapsDriver` answering `Feasibility` by the reduction its own
     docstring names as the standard move: stack the equality residual with `relu` of
     the two inequality residuals, and drive the resulting 3-vector to zero as an
@@ -440,8 +432,7 @@ class _MeritFunctionFeasibilityDriver(GapsDriver[_FeasibilityFinding]):
     `coils/test_calculate.py`).
     """
 
-    needs = frozenset({Start})
-    provides = frozenset()
+    family = _FeasibilityFinding
     computes = ()
 
     def solve(self, gaps, data):
@@ -502,12 +493,14 @@ def test_duct_feasibility_drives_to_a_point_that_satisfies_every_condition():
     merged = (
         Plan(graph) + Combine(name, (name, cx.absolute.node(cx.solve(_ROOT_FIND))), RelationalCondition)
     ).graph
-    assert merged[name] == graph[name] + graph[cx.absolute.node(cx.solve(_ROOT_FIND))]
+    assert merged[name].condition == graph[name].condition.join(
+        graph[cx.absolute.node(cx.solve(_ROOT_FIND))].condition
+    )
 
     callable_graph, starts = _drive(
         merged,
         name,
-        _FeasibilityFinding(),
+        _FeasibilityFinding,
         _MeritFunctionFeasibilityDriver(),
         (1.0, 1.0),
     )

@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 DOOR = re.compile(
-    r"cottax\.(assemblies\.jax|core|core\.(driven|realisation|frozen|refusal_kinds)|relational|pytree"
+    r"cottax\.(assemblies\.jax|core|core\.(conditional|realisation|frozen|refusal_kinds)|relational|pytree"
     r"|consumers\.(execution|json|declaration|surface|visualization|architectures|pickle"
     r"|visualization\.latex)"
     r"|consumers\.(execution|json|declaration|surface|visualization|architectures)"

@@ -98,10 +98,10 @@ def test_every_computed_read_is_computed_or_given(name):
     configuration = configurations.load(name)
     graph = problem_model(configuration).graph
     values, _sources = layered_values(configuration.values)
-    owners = graph.graph.owners
+    owners = graph.owners
     stale = {
         p.spelling
-        for p in graph.graph.variables
+        for p in graph.variables
         if len(p.segments) == 2
         and (leaf := p.segments[-1].name) in NON_INPUT_FIELDS
         and p not in owners

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import equinox as eqx
 from cottax.assemblies.jax import absolute
+from cottax.core import Dependencies
 
 from functional_process.configurations import Configuration
 from functional_process.cottax.input.importer import Imported, read_indat
@@ -4734,7 +4735,7 @@ if __name__ == "__main__":
             ),
         ),
     ):
-        cycles = graph_for(machine).graph.cycles
+        cycles = Dependencies.of(graph_for(machine)).cycles
         print(f"  {label}: {[[n.spelling for n in c] for c in cycles] or 'acyclic'}")
 
 
