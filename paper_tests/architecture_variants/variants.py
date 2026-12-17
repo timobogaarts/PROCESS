@@ -26,11 +26,11 @@ import itertools
 from dataclasses import field
 
 import cottax.assemblies.jax as cx
-from cottax.core import Combine, FunctionalNode, Nest, Plan, kind_of
+from cottax.core import ConditionalNode, FunctionalNode, Nest, Nesting, Plan, enclosers
 from cottax.core.frozen import answer
-from cottax.consumers.architectures import Boxes, Monolithic
+from cottax.consumers.architectures import ByReading, Combine, Monolithic
 from cottax.consumers.architectures.interface import ModelReading
-from cottax.assemblies.jax import RootFinding
+from cottax.assemblies.jax import FixedPointIteration, RootFinding
 from cottax.relational import programme
 from cottax.relational.consumers.execution.jax_solvers import Newton
 
@@ -40,9 +40,7 @@ from functional_process.cottax.architectures.contracts import (
     ROLE_PLACES,
     SURFACE,
     Converged,
-    PortFixedPointIteration,
     PortMinimisation,
-    PortRootFinding,
     Status,
     Steps,
 )
@@ -53,17 +51,24 @@ from functional_process.cottax.problem import TOP, problem_model
 # ---------------------------------------------------------------- the architecture
 
 
-class AllBut(Boxes):
+class AllBut(ByReading):
     """Every problem of the graph handed seen whole, but `names`: `Disciplines` when
     `names` is empty, `Bodies` when it holds them all."""
 
     names: frozenset
 
     def folded(self, graph):
-        return tuple(p for p in graph.enclosers if p not in self.names)
+        return tuple(p for p in enclosers(graph.definitions) if p not in self.names)
 
     def __repr__(self) -> str:
         return f"all-but({', '.join(sorted(map(str, self.names)))})"
+
+
+def _combines_as(node):
+    """The kind `node` folds as, as its `ModelReading` answers: cottax's own
+    `combines_as`, which no door offers."""
+    subject = node.condition if isinstance(node, ConditionalNode) else node
+    return answer(ModelReading, subject).combines_as(subject)
 
 
 def _combined(graph, into, nodes):
@@ -71,8 +76,7 @@ def _combined(graph, into, nodes):
     one `Combine`, or none for one node. cottax's own `combined`, less its refusal."""
     if not nodes[1:]:
         return ()
-    kind = kind_of(graph[into])
-    return (Combine(into, nodes, answer(ModelReading, kind).combines_as(kind)),)
+    return (Combine(into, nodes, _combines_as(graph[into])),)
 
 
 def _one_mda(graph, closures, declared, within):
@@ -151,8 +155,8 @@ def _plan_under(configuration, op):
 def switches(configuration, rule=study.RULE) -> Switches:
     graph = _plan_under(configuration, cx.absolute.mdf(TOP, rule)).graph
     within = dict(graph.within)
-    blocks = tuple(p for p in graph.enclosers if within.get(p) == TOP and _is_closure(p))
-    implicit = tuple(p for p in graph.enclosers
+    blocks = tuple(p for p in enclosers(graph.definitions) if within.get(p) == TOP and _is_closure(p))
+    implicit = tuple(p for p in enclosers(graph.definitions)
                      if not _is_closure(p) and p != TOP and within.get(p) in (TOP, *blocks))
     return Switches(blocks, implicit)
 
@@ -203,11 +207,7 @@ def driven_reporting_steps(plan, fixed_point=study.picard):
     drivers (cottax's optimistix `Picard` and `Newton`, at the port's tolerances), whose
     `Steps` is optimistix's `num_steps`. Only the counting copy of a variant is driven
     so (`InnerCounter` in `solve.py`); the timed graph is `study.driven`'s."""
-    plan = plan + cx.Drive(
-        (fixed_point(), Newton()),
-        (PortFixedPointIteration(reports=(Steps,)), PortRootFinding(reports=(Steps,))),
-        ROLE_PLACES,
-    )
+    plan = plan + cx.Drive((fixed_point(), Newton()), ROLE_PLACES, (Steps,))
     return study._supplied(plan)
 
 
@@ -235,21 +235,21 @@ def inner_problems(graph) -> tuple[Inner, ...]:
                 return True
         return False
 
+    nesting = Nesting.of(graph)
     out = []
-    for p in graph.enclosers:
+    for p in enclosers(graph.definitions):
         if p == TOP or not under_top(p):
             continue
         node = graph[p]
-        slots = dict(zip(node.driver.contract.reports, node.driver.reports, strict=True))
-        kind = "fixed-point" if isinstance(node.driver.contract, PortFixedPointIteration) else "root-find"
-        size = sum(isinstance(graph[n], FunctionalNode) for n in graph.cycle_of(p))
-        out.append(Inner(p, kind, size, slots[Steps][0]))
+        kind = "fixed-point" if node.driver.family is FixedPointIteration else "root-find"
+        size = sum(isinstance(graph[n], FunctionalNode) for n in nesting.cycle_of(p))
+        out.append(Inner(p, kind, size, node.driver.reports[Steps][0]))
     return tuple(out)
 
 
 def top_models(graph) -> int:
     """How many models one evaluation of the top's problem runs once: its cycle's."""
-    return sum(isinstance(graph[n], FunctionalNode) for n in graph.cycle_of(TOP))
+    return sum(isinstance(graph[n], FunctionalNode) for n in Nesting.of(graph).cycle_of(TOP))
 
 
 def variant_plan(configuration, variant, env, trace, rule=study.RULE, optimiser=SlsqpDriver,
@@ -263,7 +263,7 @@ def variant_plan(configuration, variant, env, trace, rule=study.RULE, optimiser=
     top = plan.graph[TOP]
     if isinstance(configuration.problem, Optimisation):
         nlp = programme(top.condition)
-        contract = PortMinimisation(reports=(Steps, Converged, Status) if reports else ())
+        family, optional = PortMinimisation, (Steps, Converged, Status) if reports else ()
         implementation = optimiser(
             n_equality=len(nlp.equalities),
             n_inequality=len(nlp.inequalities),
@@ -272,8 +272,9 @@ def variant_plan(configuration, variant, env, trace, rule=study.RULE, optimiser=
             max_iter=study.MAX_ITER,
         )
     else:
-        contract, implementation = RootFinding(steps=reports), Newton()
-    plan = plan + SURFACE.assign(TOP, contract)
+        family, optional = RootFinding, (Steps,) if reports else ()
+        implementation = Newton()
+    plan = plan + SURFACE.assign(TOP, family, optional=optional)
     return drive(plan + cx.absolute.implement({TOP: implementation}))
 
 

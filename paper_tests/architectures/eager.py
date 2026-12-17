@@ -26,10 +26,10 @@ import jax.numpy as jnp
 import numpy as np
 
 from cottax.core import Plan
-from cottax.assemblies.jax import FixedPointIterator, RootFinder
+from cottax.assemblies.jax import FixedPointIteration, RootFinding
 from cottax.consumers.execution.interface import DriverImplementation
-from cottax.core.driven import Start, Steps
-from cottax.core import FunctionalNode, is_driven
+from cottax.core.conditional import Start, Steps
+from cottax.core import FunctionalNode
 from cottax.core.realisation import (
     Implement,
     Unimplement,
@@ -141,8 +141,7 @@ class _Stepped(DriverImplementation):
     """What cottax's `Optimistix` drivers are, the solve stepped from Python: from a
     `Start`, reporting `Steps`, at the same tolerances and budget."""
 
-    needs = frozenset({Start})
-    provides = frozenset({Steps})
+    supports = (Steps,)
 
     rtol: float = 1e-4
     atol: float = 1e-4
@@ -163,8 +162,10 @@ def _traced(tree) -> bool:
     return any(isinstance(leaf, jax.core.Tracer) for leaf in jax.tree.leaves(tree))
 
 
-class EagerPicard(_Stepped, DriverImplementation[FixedPointIterator]):
+class EagerPicard(_Stepped):
     """cottax's `Picard` (`optx.FixedPointIteration`), its loop stepped from Python."""
+
+    family = FixedPointIteration
 
     def solve(self, posed, context, data):
         solver = optx.FixedPointIteration(rtol=self.rtol, atol=self.atol)
@@ -196,9 +197,11 @@ def _linear_solve_uncompiled():
         _newton_chord.lx = lx
 
 
-class EagerNewton(_Stepped, DriverImplementation[RootFinder]):
+class EagerNewton(_Stepped):
     """cottax's `Newton` (`optx.Newton`), its loop stepped from Python, its linear
     solve uncompiled."""
+
+    family = RootFinding
 
     def compiled(self, posed, context, data):
         solver = optx.Newton(rtol=self.rtol, atol=self.atol)
@@ -233,7 +236,7 @@ def eager_graph(graph, node_jit: bool = True, solvers: bool = True):
     swapped = {}
     for name, node in graph.definitions.items():
         impl = implementation_of(node) if is_implemented(node) else None
-        if solvers and is_driven(node) and type(impl) in EAGER:
+        if solvers and getattr(node, "driver", None) is not None and type(impl) in EAGER:
             swapped[name] = EAGER[type(impl)](
                 rtol=impl.rtol, atol=impl.atol, max_steps=impl.max_steps
             )

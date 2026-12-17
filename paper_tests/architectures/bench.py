@@ -32,7 +32,8 @@ import numpy as np  # noqa: E402
 
 jax.config.update("jax_enable_x64", True)  # PROCESS is float64; the Picards NaN without it
 
-from cottax.core import GaussSeidel, Jacobi  # noqa: E402
+from cottax.assemblies.jax import GaussSeidel, Jacobi  # noqa: E402
+from cottax.core import Nesting  # noqa: E402
 from jax.flatten_util import ravel_pytree  # noqa: E402
 
 from functional_process import configurations  # noqa: E402
@@ -126,7 +127,7 @@ def block(assembled) -> tuple:
 
 def block_nodes(graph) -> int:
     """What one iteration of the top re-runs: its cycle, the top with it."""
-    return len(graph.cycle_of(study.TOP))
+    return len(Nesting.of(graph).cycle_of(study.TOP))
 
 
 def timed(fn, *a, **kw):

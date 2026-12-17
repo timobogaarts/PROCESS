@@ -26,7 +26,8 @@ def main():
             if args.variants is not None and v.label not in args.variants:
                 continue
             graph = V.variant_plan(configuration, v, {}, []).graph
-            render_html(graph, views=("xdsm", "n2"), blocks=study.proved(graph), write=True,
+            study.proved(graph)                      # refused here if it cannot run
+            render_html(graph, views=("xdsm", "n2"), blocks=True, write=True,
                         file_name=f"{name}_{v.label}", outdir=str(out))
             print(f"wrote {common.shown(out / f'{name}_{v.label}.html')}", flush=True)
 

@@ -40,7 +40,8 @@ def main(argv=None):
     configuration = C.load(C.CONFIGURATION)
     for case in args.cases:
         graph = CASES[case](configuration)
-        render_html(graph, views=("xdsm", "n2"), blocks=C.study.proved(graph), write=True,
+        C.study.proved(graph)                        # refused here if it cannot run
+        render_html(graph, views=("xdsm", "n2"), blocks=True, write=True,
                     file_name=f"{C.CONFIGURATION}_{case}", outdir=str(OUT))
         print("wrote", OUT / f"{C.CONFIGURATION}_{case}.html")
 
