@@ -40,6 +40,7 @@ from functional_process.cottax.models.stellarator.density_limits import (
 from functional_process.cottax.models.stellarator.divertor import Divertor
 from functional_process.cottax.models.stellarator.geometry import (
     DefaultAspectRatio,
+    StellaratorConfigurationParameters,
     StellaratorPlasmaGeometry,
     StellaratorScalingFactors,
 )
@@ -324,5 +325,10 @@ class Stellarator(eqx.Module):
     # (this node's own output, when active, or an external iteration-variable value
     # otherwise), so no further wiring decision is needed here.
     default_aspect_ratio: Explicit = DefaultAspectRatio
+    # What `st_new_config` and `st_build` compute from configuration inputs alone
+    # (`.physics.eps`, `.tfcoil.n_tf_coils`, `.stellarator.f_st_n_coils`,
+    # `.build.dr_fw_*board`): a node of their own, so that the graph does not show them
+    # depending on the design through `StellaratorScalingFactors`' and `Build`'s reads.
+    stellarator_configuration_parameters: Explicit = StellaratorConfigurationParameters
     stellarator_scaling_factors: Explicit = StellaratorScalingFactors
     stellarator_plasma_geometry: Explicit = StellaratorPlasmaGeometry

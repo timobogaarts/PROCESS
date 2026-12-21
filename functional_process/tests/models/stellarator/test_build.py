@@ -106,8 +106,7 @@ def _reference_blktmodel_blanket_thickness(
 def _reference_build(
     dr_blkt_inboard,
     dr_blkt_outboard,
-    radius_fw_channel,
-    dr_fw_wall,
+    dr_fw_inboard,
     rmajor,
     rminor,
     dr_cs,
@@ -133,12 +132,15 @@ def _reference_build(
     `ipowerflow = 0` and `fhole = 0` make the final `.first_wall.a_fw_total` PROCESS
     writes numerically identical to `calculate_build`'s unadjusted intermediate, which
     PROCESS itself never stores -- see build.py's module docstring.
+
+    `st_build` computes the first wall thickness from `radius_fw_channel` and
+    `dr_fw_wall`, here a quarter of `dr_fw_inboard` each, which gives it back exactly.
     """
     data = _baseline_data()
     data.build.dr_blkt_inboard = dr_blkt_inboard
     data.build.dr_blkt_outboard = dr_blkt_outboard
-    data.fwbs.radius_fw_channel = radius_fw_channel
-    data.fwbs.dr_fw_wall = dr_fw_wall
+    data.fwbs.radius_fw_channel = dr_fw_inboard / 4.0
+    data.fwbs.dr_fw_wall = dr_fw_inboard / 4.0
     data.physics.rmajor = rmajor
     data.physics.rminor = rminor
     data.build.dr_cs = dr_cs
@@ -164,8 +166,6 @@ def _reference_build(
     st_build(None, False, data)
     return (
         data.build.dz_blkt_upper,
-        data.build.dr_fw_inboard,
-        data.build.dr_fw_outboard,
         data.build.dr_bore,
         data.build.rbld,
         data.build.required_radial_space,
@@ -177,6 +177,14 @@ def _reference_build(
         data.build.r_tf_outboard_mid,
         data.build.rspo,
         data.first_wall.a_fw_total,
+    )
+
+
+def _build_with_one_first_wall_thickness(dr_fw_inboard, **kwargs):
+    """`calculate_build` with `dr_fw_outboard = dr_fw_inboard`, as `st_build` sets it:
+    the only points PROCESS can be called at."""
+    return calculate_build(
+        dr_fw_inboard=dr_fw_inboard, dr_fw_outboard=dr_fw_inboard, **kwargs
     )
 
 
@@ -217,17 +225,19 @@ class TestBlktmodelBlanketThickness(Tier1Contract):
 
 
 class TestBuild(Tier1Contract):
-    """`st_build` (unconditional body) -> `calculate_build`."""
+    """`st_build` (unconditional body, but the first wall thicknesses) ->
+    `calculate_build`."""
 
     audit_record = "models/stellarator/build.md"
     reference = _reference_build
-    ported = calculate_build
+    ported = _build_with_one_first_wall_thickness
 
     fuzz_bounds = {
         "dr_blkt_inboard": (0.2, 2.0),
         "dr_blkt_outboard": (0.2, 2.0),
-        "radius_fw_channel": (0.001, 0.02),
-        "dr_fw_wall": (0.001, 0.01),
+        # `2 * radius_fw_channel + 2 * dr_fw_wall` over their former bounds,
+        # (0.001, 0.02) and (0.001, 0.01).
+        "dr_fw_inboard": (0.004, 0.06),
         "rmajor": (5.0, 30.0),
         "rminor": (0.5, 3.0),
         "dr_cs": (0.0, 1.0),

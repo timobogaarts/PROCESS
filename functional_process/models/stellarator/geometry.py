@@ -30,13 +30,55 @@ def calculate_default_aspect_ratio(stella_config_aspect_ref):
     return stella_config_aspect_ref
 
 
+def calculate_stellarator_configuration_parameters(
+    aspect,
+    stella_config_coilspermodule,
+    stella_config_symmetry,
+    radius_fw_channel,
+    dr_fw_wall,
+):
+    """What `st_new_config` and `st_build` compute from configuration inputs alone.
+
+    Ports `st_new_config`'s inverse aspect ratio, coil count (unconditionally
+    overwritten -- PROCESS's own comment: "This overwrites n_tf_coils in input file") and
+    coil-count scaling factor, and `st_build`'s first wall thicknesses: what the two
+    compute that depends on no design variable, unless `aspect` is one.
+
+    `f_st_n_coils` is always exactly 1: `n_tf_coils` is set from the same two fields a
+    line above. It is ported as that division, not as `1.0`.
+
+    Parameters
+    ----------
+    aspect :
+        Plasma aspect ratio. `.physics.aspect` -- from `calculate_default_aspect_ratio`
+        or an external (iteration-variable) input, depending on run config.
+    stella_config_coilspermodule, stella_config_symmetry :
+        Coils per module, number of field periods. `.stellarator_config.*`.
+    radius_fw_channel, dr_fw_wall :
+        First wall coolant channel radius / wall thickness (m). `.fwbs.radius_fw_channel`,
+        `.fwbs.dr_fw_wall`.
+
+    Returns
+    -------
+    :
+        `(eps, n_tf_coils, f_st_n_coils, dr_fw_inboard, dr_fw_outboard)`.
+    """
+    eps = 1.0e0 / aspect
+
+    n_tf_coils = stella_config_coilspermodule * stella_config_symmetry
+    f_st_n_coils = n_tf_coils / (stella_config_coilspermodule * stella_config_symmetry)
+
+    dr_fw_inboard = 2.0 * radius_fw_channel + 2.0 * dr_fw_wall
+    dr_fw_outboard = dr_fw_inboard
+
+    return eps, n_tf_coils, f_st_n_coils, dr_fw_inboard, dr_fw_outboard
+
+
 def calculate_stellarator_scaling_factors(
     rmajor,
     aspect,
     b_plasma_toroidal_on_axis,
     f_st_coil_aspect,
-    stella_config_coilspermodule,
-    stella_config_symmetry,
     stella_config_rmajor_ref,
     stella_config_rminor_ref,
     stella_config_aspect_ref,
@@ -45,14 +87,13 @@ def calculate_stellarator_scaling_factors(
     stella_config_coil_rminor,
     stella_config_min_plasma_coil_distance,
 ):
-    """The unconditional body of `st_new_config`, after the `aspect` decision.
+    """The rest of `st_new_config`'s unconditional body, after the `aspect` decision.
 
-    Ports everything `st_new_config` computes once `.physics.aspect` is settled: plasma
-    minor radius/inverse aspect ratio, the coil count (unconditionally overwritten --
-    PROCESS's own comment: "This overwrites n_tf_coils in input file"), the
+    Ports what `st_new_config` computes once `.physics.aspect` is settled, apart from
+    `calculate_stellarator_configuration_parameters`'s outputs: plasma minor radius, the
     reference-configuration scaling factors, and the coil major/minor radius and shape
-    factor. See module docstring for the `f_st_n_coils` finding and for why device-config
-    loading is not part of this function.
+    factor. Device-config loading (`load_stellarator_config`) is not part of this
+    function.
 
     Parameters
     ----------
@@ -60,14 +101,11 @@ def calculate_stellarator_scaling_factors(
         Plasma major radius (m). `.physics.rmajor`.
     aspect :
         Plasma aspect ratio. `.physics.aspect` -- from `calculate_default_aspect_ratio`
-        or an external (iteration-variable) input, depending on run config; see module
-        docstring.
+        or an external (iteration-variable) input, depending on run config.
     b_plasma_toroidal_on_axis :
         Toroidal field on axis (T). `.physics.b_plasma_toroidal_on_axis`.
     f_st_coil_aspect :
         Coil aspect ratio factor. `.stellarator.f_st_coil_aspect`.
-    stella_config_coilspermodule, stella_config_symmetry :
-        Coils per module, number of field periods. `.stellarator_config.*`.
     stella_config_rmajor_ref, stella_config_rminor_ref, stella_config_aspect_ref,
     stella_config_bt_ref :
         Reference-configuration plasma major/minor radius (m), aspect ratio, toroidal
@@ -81,20 +119,14 @@ def calculate_stellarator_scaling_factors(
     Returns
     -------
     :
-        `(rminor, eps, n_tf_coils, f_st_rmajor, f_st_rminor, f_st_aspect, f_st_n_coils,
-        f_st_b, r_coil_major, r_coil_minor, f_coil_shape)`.
+        `(rminor, f_st_rmajor, f_st_rminor, f_st_aspect, f_st_b, r_coil_major,
+        r_coil_minor, f_coil_shape)`.
     """
     rminor = rmajor / aspect
-    eps = 1.0e0 / aspect
-
-    n_tf_coils = stella_config_coilspermodule * stella_config_symmetry
 
     f_st_rmajor = rmajor / stella_config_rmajor_ref
     f_st_rminor = rminor / stella_config_rminor_ref
     f_st_aspect = aspect / stella_config_aspect_ref
-    # Algebraically forced to 1.0 given the `n_tf_coils` assignment above -- see module
-    # docstring's "real finding".
-    f_st_n_coils = n_tf_coils / (stella_config_coilspermodule * stella_config_symmetry)
     f_st_b = b_plasma_toroidal_on_axis / stella_config_bt_ref
 
     f_coil_aspect = f_st_coil_aspect
@@ -108,12 +140,9 @@ def calculate_stellarator_scaling_factors(
 
     return (
         rminor,
-        eps,
-        n_tf_coils,
         f_st_rmajor,
         f_st_rminor,
         f_st_aspect,
-        f_st_n_coils,
         f_st_b,
         r_coil_major,
         r_coil_minor,

@@ -46,8 +46,8 @@ def calculate_blktmodel_blanket_thickness(
 def calculate_build(
     dr_blkt_inboard,
     dr_blkt_outboard,
-    radius_fw_channel,
-    dr_fw_wall,
+    dr_fw_inboard,
+    dr_fw_outboard,
     rmajor,
     rminor,
     dr_cs,
@@ -72,7 +72,8 @@ def calculate_build(
 
     Ports the unconditional body of `st_build` -- everything after the `blktmodel`
     preamble and before the `ipowerflow` branch. See module docstring for why those two
-    are separate functions.
+    are separate functions. The first wall thicknesses, which depend on configuration
+    inputs alone, are `geometry.calculate_stellarator_configuration_parameters`'s.
 
     Parameters
     ----------
@@ -80,9 +81,9 @@ def calculate_build(
         Inboard/outboard blanket thickness (m). `.build.dr_blkt_inboard`,
         `.build.dr_blkt_outboard` -- from `calculate_blktmodel_blanket_thickness` or an
         external input, depending on `blktmodel` (see module docstring).
-    radius_fw_channel, dr_fw_wall :
-        First wall coolant channel radius / wall thickness (m). `.fwbs.radius_fw_channel`,
-        `.fwbs.dr_fw_wall`.
+    dr_fw_inboard, dr_fw_outboard :
+        Inboard/outboard first wall thickness (m). `.build.dr_fw_inboard`,
+        `.build.dr_fw_outboard`.
     rmajor, rminor :
         Plasma major/minor radius (m). `.physics.rmajor`, `.physics.rminor`.
     dr_cs, dr_cs_tf_gap, dr_tf_inboard :
@@ -111,10 +112,9 @@ def calculate_build(
     Returns
     -------
     :
-        `(dz_blkt_upper, dr_fw_inboard, dr_fw_outboard, dr_bore, rbld,
-        required_radial_space, available_radial_space, r_shld_inboard_inner,
-        r_shld_outboard_outer, dr_tf_outboard, dr_shld_vv_gap_outboard,
-        r_tf_outboard_mid, rspo, a_fw_total_unadjusted)`.
+        `(dz_blkt_upper, dr_bore, rbld, required_radial_space, available_radial_space,
+        r_shld_inboard_inner, r_shld_outboard_outer, dr_tf_outboard,
+        dr_shld_vv_gap_outboard, r_tf_outboard_mid, rspo, a_fw_total_unadjusted)`.
 
         **`.build.z_tf_inside_half` is deliberately not returned here, even though
         `st_build` (this function's source) computes it.** Real PROCESS has two
@@ -136,9 +136,6 @@ def calculate_build(
         formula.
     """
     dz_blkt_upper = 0.5 * (dr_blkt_inboard + dr_blkt_outboard)
-
-    dr_fw_inboard = 2.0 * radius_fw_channel + 2.0 * dr_fw_wall
-    dr_fw_outboard = dr_fw_inboard
 
     dr_bore = rmajor - (
         dr_cs
@@ -242,8 +239,6 @@ def calculate_build(
 
     return (
         dz_blkt_upper,
-        dr_fw_inboard,
-        dr_fw_outboard,
         dr_bore,
         rbld,
         required_radial_space,

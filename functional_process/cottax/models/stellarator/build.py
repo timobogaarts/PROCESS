@@ -29,8 +29,6 @@ BlktmodelBlanketThickness = build.function(
 Build = build.function(
     calculate_build,
     "dz_blkt_upper",
-    "dr_fw_inboard",
-    "dr_fw_outboard",
     "dr_bore",
     "rbld",
     "required_radial_space",

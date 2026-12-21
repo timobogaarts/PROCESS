@@ -11,6 +11,7 @@ from functional_process.cottax.paths import (
 )
 from functional_process.models.stellarator.geometry import (
     calculate_default_aspect_ratio,
+    calculate_stellarator_configuration_parameters,
     calculate_stellarator_plasma_geometry,
     calculate_stellarator_scaling_factors,
 )
@@ -22,16 +23,25 @@ DefaultAspectRatio = physics.function(
 )
 
 
+# cottax node: `calculate_stellarator_configuration_parameters`, ports declared. Reads
+# configuration inputs alone, as `DefaultAspectRatio` does.
+StellaratorConfigurationParameters = physics.function(
+    calculate_stellarator_configuration_parameters,
+    "eps",
+    V.tfcoil.n_tf_coils,
+    V.stellarator.f_st_n_coils,
+    V.build.dr_fw_inboard,
+    V.build.dr_fw_outboard,
+)
+
+
 # cottax node: `calculate_stellarator_scaling_factors`, ports declared.
 StellaratorScalingFactors = physics.function(
     calculate_stellarator_scaling_factors,
     "rminor",
-    "eps",
-    V.tfcoil.n_tf_coils,
     V.stellarator.f_st_rmajor,
     V.stellarator.f_st_rminor,
     V.stellarator.f_st_aspect,
-    V.stellarator.f_st_n_coils,
     V.stellarator.f_st_b,
     V.stellarator.r_coil_major,
     V.stellarator.r_coil_minor,

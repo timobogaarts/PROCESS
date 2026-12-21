@@ -192,6 +192,7 @@ from functional_process.cottax.models.stellarator.density_limits import (
 from functional_process.cottax.models.stellarator.divertor import Divertor
 from functional_process.cottax.models.stellarator.geometry import (
     DefaultAspectRatio,
+    StellaratorConfigurationParameters,
     StellaratorPlasmaGeometry,
     StellaratorScalingFactors,
 )
@@ -359,6 +360,7 @@ machine = StellaratorProcess(
         radiated_wall_load_and_fraction=RadiatedWallLoadScaledPlasmaSurface,
         thermal_energy_totals=ThermalEnergyTotals,
         default_aspect_ratio=DefaultAspectRatio,
+        stellarator_configuration_parameters=StellaratorConfigurationParameters,
         stellarator_scaling_factors=StellaratorScalingFactors,
         stellarator_plasma_geometry=StellaratorPlasmaGeometry,
     ),

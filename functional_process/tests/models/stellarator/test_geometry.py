@@ -24,10 +24,12 @@ from functional_process.tests._harness import Tier1Contract, legacy_sample
 from functional_process.tests._harness.process_reference import process_reference
 from functional_process.cottax.models.stellarator.geometry import (
     calculate_default_aspect_ratio,
+    calculate_stellarator_configuration_parameters,
     calculate_stellarator_plasma_geometry,
     calculate_stellarator_scaling_factors,
 )
 from process.core.model import DataStructure
+from process.models.stellarator.build import st_build
 from process.models.stellarator.stellarator import Stellarator
 
 
@@ -89,13 +91,40 @@ def _reference_default_aspect_ratio(stella_config_aspect_ref):
     return data.physics.aspect
 
 
+def _reference_stellarator_configuration_parameters(
+    aspect,
+    stella_config_coilspermodule,
+    stella_config_symmetry,
+    radius_fw_channel,
+    dr_fw_wall,
+):
+    """Call PROCESS's `st_new_config` (`1 in ixc` branch -- `aspect` externally
+    supplied), then `st_build` on the same data, through the port's signature.
+    """
+    data = _baseline_data()
+    data.numerics.ixc = np.array([1])  # aspect IS an active iteration variable
+    data.physics.aspect = aspect
+    data.stellarator_config.stella_config_coilspermodule = stella_config_coilspermodule
+    data.stellarator_config.stella_config_symmetry = stella_config_symmetry
+    data.fwbs.radius_fw_channel = radius_fw_channel
+    data.fwbs.dr_fw_wall = dr_fw_wall
+
+    _run_st_new_config(data)
+    st_build(None, False, data)
+    return (
+        data.physics.eps,
+        data.tfcoil.n_tf_coils,
+        data.stellarator.f_st_n_coils,
+        data.build.dr_fw_inboard,
+        data.build.dr_fw_outboard,
+    )
+
+
 def _reference_stellarator_scaling_factors(
     rmajor,
     aspect,
     b_plasma_toroidal_on_axis,
     f_st_coil_aspect,
-    stella_config_coilspermodule,
-    stella_config_symmetry,
     stella_config_rmajor_ref,
     stella_config_rminor_ref,
     stella_config_aspect_ref,
@@ -113,8 +142,6 @@ def _reference_stellarator_scaling_factors(
     data.physics.aspect = aspect
     data.physics.b_plasma_toroidal_on_axis = b_plasma_toroidal_on_axis
     data.stellarator.f_st_coil_aspect = f_st_coil_aspect
-    data.stellarator_config.stella_config_coilspermodule = stella_config_coilspermodule
-    data.stellarator_config.stella_config_symmetry = stella_config_symmetry
     data.stellarator_config.stella_config_rmajor_ref = stella_config_rmajor_ref
     data.stellarator_config.stella_config_rminor_ref = stella_config_rminor_ref
     data.stellarator_config.stella_config_aspect_ref = stella_config_aspect_ref
@@ -128,12 +155,9 @@ def _reference_stellarator_scaling_factors(
     _run_st_new_config(data)
     return (
         data.physics.rminor,
-        data.physics.eps,
-        data.tfcoil.n_tf_coils,
         data.stellarator.f_st_rmajor,
         data.stellarator.f_st_rminor,
         data.stellarator.f_st_aspect,
-        data.stellarator.f_st_n_coils,
         data.stellarator.f_st_b,
         data.stellarator.r_coil_major,
         data.stellarator.r_coil_minor,
@@ -169,8 +193,33 @@ class TestDefaultAspectRatio(Tier1Contract):
     fuzz = True
 
 
+class TestStellaratorConfigurationParameters(Tier1Contract):
+    """`st_new_config` and `st_build` (what they compute from configuration inputs alone)
+    -> `calculate_stellarator_configuration_parameters`."""
+
+    audit_record = "models/stellarator/geometry.md"
+    reference = _reference_stellarator_configuration_parameters
+    ported = calculate_stellarator_configuration_parameters
+
+    # HELIAS5B's aspect ratio and coil counts (as `scaling-helias5b` below), and
+    # helias_5b.IN.DAT's first wall channel radius with `dr_fw_wall` at its default.
+    samples = [
+        legacy_sample(
+            "configuration-parameters-helias5b",
+            aspect=12.33,
+            stella_config_coilspermodule=10,
+            stella_config_symmetry=5,
+            radius_fw_channel=0.008,
+            dr_fw_wall=0.003,
+        ),
+    ]
+
+    fuzz = True
+
+
 class TestStellaratorScalingFactors(Tier1Contract):
-    """`st_new_config` (unconditional body) -> `calculate_stellarator_scaling_factors`."""
+    """`st_new_config` (rest of the unconditional body) ->
+    `calculate_stellarator_scaling_factors`."""
 
     audit_record = "models/stellarator/geometry.md"
     reference = _reference_stellarator_scaling_factors
@@ -190,8 +239,6 @@ class TestStellaratorScalingFactors(Tier1Contract):
             aspect=12.33,
             b_plasma_toroidal_on_axis=5.6,
             f_st_coil_aspect=1.0,
-            stella_config_coilspermodule=10,
-            stella_config_symmetry=5,
             stella_config_rmajor_ref=22.2,
             stella_config_rminor_ref=1.80,
             stella_config_aspect_ref=12.33,
