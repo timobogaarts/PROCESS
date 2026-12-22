@@ -51,7 +51,8 @@ functional_process/
                           switches -> the machine, and configuration_from_indat),
                           native.py (a configuration's solve state, no DataStructure)
     architectures/        contracts.py drivers.py reading.py host_cache.py (the port's
-                          drivers, as cottax contracts and their implementations)
+                          drivers, as cottax contracts and their implementations);
+                          multipliers.py (ALC's outer loop on its consistency, and its inner loop)
 
   tests/
     models/               one case per ported unit, mirroring models/; sample points
@@ -116,7 +117,11 @@ per relation -- the SQPs (`VmconDriver`, `SlsqpDriver`, `BoxedSlsqpDriver`) and 
 `IterateDriver` gets a `NextValues` and `iterate(next_values, data)`, where a step *is*
 the right side of each relation -- `PicardDriver` and `SweepDriver`. A Newton that
 inverts the gaps sets `square = True`, and cottax counts the gaps against the unknowns
-once per solve. Nothing in the port subtracts a side for itself.
+once per solve. Nothing in the port subtracts a side for itself. `MethodOfMultipliers`
+(`multipliers.py`), ALC's outer loop, sits on neither reading: it takes `C`'s residuals from
+cottax's `canonical` and reads `C` by structure (a consistency, or a relation moving one
+unknown), as cottax's ALC preset builds it and assigns no driver. `InnerLoop`, ALC's inner
+loop, reads its fixed point as `PicardDriver` does, `u = g(u)`.
 
 Each active constraint is **one declaration** (`cottax/models/constraints.py`, cottax's
 `ConstraintFunction`): a body owning `.constraints.c<id>` at `.Constraint<id>`, and
