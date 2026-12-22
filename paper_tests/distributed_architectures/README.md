@@ -171,6 +171,7 @@ ends up 4.4 % higher.
 | `partition.py` | -- | the reach partition (sequential), the build/operation/economics assignment (ALC), the base problem every recipe starts from (`base`), and several problems driven and valued as `study` drives and values one |
 | `sequential.py` | -- | the sequential recipe; run alone, its result and the refusal of a split whose problems share a cycle |
 | `alc.py` | -- | the ALC recipe, its coordination driver, and a run checked against SAND (SAND started at ALC's answer) |
+| `chain.py` | -- | the paper's cases (SAND, sequential, ALC over the stages, ALC, the combined SAND checks) as one chain of graph operations from SAND, and how each is driven: ALC by cottax's preset, coordinated as Tosserams, Etman & Rooda (2008) by the port's `MethodOfMultipliers` and `InnerLoop` (`functional_process/cottax/architectures/multipliers.py`) |
 | `benchmark.py` | `benchmark.{csv,md}`, `benchmark_problems.csv` | SAND, sequential and ALC side by side: optimum, constraint violation, overarching-loop and per-problem iterations, cold and warm time (mean of `--runs`) |
 | `anderson.py` | -- | ALC's coordination by `scipy.optimize.anderson` on the sweep map, a host callback as `SlsqpDriver` wraps scipy's SLSQP (`AndersonCoordinator`) |
 | `run_benchmark.sh` | `benchmark.log` (`alc.log`) | `benchmark.py` (`SCRIPT=alc`: `alc.py`) with the environment pinned (single-threaded BLAS, as the Snellius jobs) |

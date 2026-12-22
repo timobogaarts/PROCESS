@@ -20,20 +20,22 @@ What is the same in every case:
 - **The optimiser.** SLSQP (`SlsqpDriver`) for every optimisation problem, at its
   defaults (`ftol` 1e-8, scaled `x / x_start`), `max_iter` `study.MAX_ITER` (500), its
   coupling conditions scaled by the MDA (`study.condition_scale`); a problem holding
-  several objectives minimises their sum. ALC's coordination is the paper baseline:
-  `anderson.py`'s Anderson mixing at scipy's defaults, every weight 0.5, no inner loop,
-  the multipliers updated every sweep (`alc_report.md` section 7).
+  several objectives minimises their sum. The ALC stages alone stop at `ftol`
+  `chain.STAGE_FTOL` (1e-10). ALC is cottax's ALC preset, coordinated as Tosserams, Etman &
+  Rooda (2008) do (`chain.py`, *Driving ALC*): the port's `MethodOfMultipliers` (Eqs.
+  24-27) over the port's `InnerLoop` (Eq. 28, Anderson-mixed sweeps), every weight from
+  `chain.INITIAL_WEIGHT`.
 
 Each case is built and compiled once; the first solve is reported as **cold** (it
 includes compilation), then `runs` more solves of the same compiled graph are timed
 (**warm**, mean and standard deviation). Every count is checked to be the same in every
 run. Counts:
 
-- **Overarching loop**: ALC's coordination sweeps and multiplier updates (one per sweep);
-  none for the others.
+- **Overarching loop**: ALC's outer iterations, each an inner loop and a multiplier
+  update (`sweeps` and `multiplier_updates` count them both); none for the others.
 - **Sub-optimisers**: per optimisation problem, its SLSQP solves and their iterations
-  in total over a run (ALC solves each part once per sweep), and how many solves SLSQP
-  did not report as converged.
+  in total over a run (ALC solves each part once per inner-loop sweep), and how many
+  solves SLSQP did not report as converged.
 
 Writes `out/benchmark.csv` (one row per case), `out/benchmark_problems.csv` (one per
 problem), `out/benchmark.md` (the tables) and `out/graphs/`. Run with `run_benchmark.sh`, or
@@ -206,20 +208,21 @@ def write(rows, runs, statement_s) -> None:
              f"problem: SLSQP, `ftol` 1e-8, `max_iter` {C.study.MAX_ITER}, scaled, from the "
              f"file's start; several objectives minimised as their sum. Warm: mean ± standard "
              f"deviation over {runs} runs of the compiled graph; cold: the first run, "
-             f"compilation included. ALC is the paper baseline over the sequential split's "
-             f"two parts (27 consistency constraints): its coordination is "
-             f"`scipy.optimize.anderson` at scipy's defaults on the sweep (`anderson.py`), "
-             f"every weight 0.5, stopping at 1e-6 on `c` and on the copies' movement. It "
-             f"departs from Tosserams, Etman & Rooda (2008) in three choices: no inner loop, "
-             f"with Anderson mixing of the sweeps; the weights are never raised (β = 1); and "
-             f"the stopping test is on the copies' movement where the paper's is on `c`'s; "
-             f"see `alc_report.md`. The combined SAND cases hold `v = w = 0`, so every "
+             f"compilation included. ALC is over the sequential split's two parts (27 "
+             f"consistency constraints), built by cottax's ALC preset and coordinated as "
+             f"Tosserams, Etman & Rooda (2008) do: the port's `MethodOfMultipliers` (Eqs. "
+             f"24-25, β {K.BETA}, γ {K.GAMMA}; stop Eqs. 26-27 at {K.TOLERANCE:g}) over the "
+             f"port's `InnerLoop` (stop Eq. 28 at {K.TOLERANCE / 100:g}, at most "
+             f"{K.MAX_SWEEPS} sweeps), each solve warm-started. Departures from their base "
+             f"case, for convergence: every weight starts at {K.INITIAL_WEIGHT}; the inner "
+             f"loop's sweeps are Anderson-mixed; the stages' SLSQP `ftol` is "
+             f"{K.STAGE_FTOL:g}. The combined SAND cases hold `v = w = 0`, so every "
              f"penalty is zero; the round trip is `sand`'s problem again.", "",
              "| Case | COE | vs SAND | 0.2 R0 | Max violation | Overarching loop | Sub-optimiser iterations (solves) | Cold (s) | Warm (s) |",
              "|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
         vs = "—" if ref is None or r["case"] == "sand" else f"{r['coe'] / ref - 1:+.2e}"
-        loop = "—" if r["sweeps"] is None else f"{r['sweeps']} sweeps, {r['updates']} multiplier updates"
+        loop = "—" if r["sweeps"] is None else f"{r['updates']} outer iterations"
         subs = "; ".join(f"{n} {x['iterations']} ({x['solves']})" + (f", {x['failed']} failed" if x["failed"] else "")
                          for n, x in r["problems"].items())
         std = np.std(r["warm_s"], ddof=1) if runs > 1 else 0.0
