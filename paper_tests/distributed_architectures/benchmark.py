@@ -9,7 +9,8 @@ distributed); and SAND again, the last ALC with every condition combined into on
 Two checks: the stages' ALC combined the same way, and the combined SAND with the
 coordination split off and the links uncut (`sand`'s problem again). Each case's graph is
 exported, undriven, to `out/graphs/<case>.json` (what the paper's figures draw), with every
-case's ops in `out/graphs/recipes.md`.
+case's ops in `out/graphs/recipes.md` (as printed) and `out/graphs/recipes.csv` (by kind,
+what `table.py` counts).
 
 What is the same in every case:
 
@@ -26,7 +27,7 @@ What is the same in every case:
   24-27) over the port's `InnerLoop` (Eq. 28, Anderson-mixed sweeps), every weight from
   `chain.INITIAL_WEIGHT`.
 
-Each case is built and compiled once; the first solve is reported as **cold** (it
+Each case is built and compiled once, in a process of its own; the first solve is reported as **cold** (it
 includes compilation), then `runs` more solves of the same compiled graph are timed
 (**warm**, mean and standard deviation). Every count is checked to be the same in every
 run. Counts:
@@ -48,6 +49,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import multiprocessing
 import os
 import platform
 import subprocess
@@ -238,6 +240,26 @@ def write(rows, runs, statement_s) -> None:
     print("\n".join(lines))
 
 
+def write_recipes(plans) -> None:
+    """Every case's ops from the file's problem, in order: `recipes.md` as printed, and
+    `recipes.csv` by kind (the op's class, a preset one op), one row per op, which
+    `table.py` counts. Its first line is the provenance of the code that built them."""
+    recipes = ["# Each case's ops from the file's problem, in order", ""]
+    for case, ops in K.recipe(plans).items():
+        recipes += [f"## {case} ({len(ops)} ops)", "", *(f"    {op}" for op in ops), ""]
+    (GRAPHS / "recipes.md").write_text("\n".join(recipes))
+    prov = provenance()
+    with open(GRAPHS / "recipes.csv", "w", newline="") as f:
+        f.write(f"# {prov['date']} on {prov['host']}; PROCESS {prov['process']}, "
+                f"cottax {prov['cottax']}\n")
+        w = csv.writer(f)
+        w.writerow(["case", "position", "op"])
+        for case, plan in plans.items():
+            for i, op in enumerate(plan.ops):
+                w.writerow([case, i, type(op).__name__])
+    print(f"wrote {GRAPHS / 'recipes.md'}, {GRAPHS / 'recipes.csv'}")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--runs", type=int, default=5)
@@ -245,24 +267,37 @@ def main(argv=None):
     ap.add_argument("--export-only", action="store_true",
                     help="write out/graphs (every case, undriven) and stop")
     args = ap.parse_args(argv)
-    configuration = C.load(C.CONFIGURATION)
+    if args.export_only:
+        exported()
+        return
+    # Each step in a process of its own: one process keeps every case's compiled program,
+    # and the ALC cases need more memory than a workstation has left after the cases before.
+    rows = []
+    with multiprocessing.get_context("spawn").Pool(1, maxtasksperchild=1) as pool:
+        statement_s = pool.apply(exported)
+        for case in args.cases:
+            print(f"== {case}", flush=True)
+            rows.append(pool.apply(measured, (case, args.runs)))
+    write(rows, args.runs, statement_s)
+
+
+def exported() -> float:
+    """The statement built, every case's graph and ops written (`out/graphs`); the seconds
+    the statement took."""
     began = time.perf_counter()
-    s = K.statement(configuration)
+    s = K.statement(C.load(C.CONFIGURATION))
     statement_s = time.perf_counter() - began
     plans = K.cases(s)
     for path in K.export(plans, GRAPHS):
-        print(f"wrote {path}")
-    recipes = ["# Each case's ops from the file's problem, in order", ""]
-    for case, ops in K.recipe(plans).items():
-        recipes += [f"## {case} ({len(ops)} ops)", "", *(f"    {op}" for op in ops), ""]
-    (GRAPHS / "recipes.md").write_text("\n".join(recipes))
-    if args.export_only:
-        return
-    rows = []
-    for case in args.cases:
-        print(f"== {case}", flush=True)
-        rows.append(measure(configuration, s, case, args.runs))
-    write(rows, args.runs, statement_s)
+        print(f"wrote {path}", flush=True)
+    write_recipes(plans)
+    return statement_s
+
+
+def measured(case, runs) -> dict:
+    """`measure` of `case`, from a statement of its own."""
+    configuration = C.load(C.CONFIGURATION)
+    return measure(configuration, K.statement(configuration), case, runs)
 
 
 if __name__ == "__main__":
