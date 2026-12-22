@@ -443,14 +443,14 @@ would choose them.
 
 | owned place | producing node | how it is derived | what a designer would decide |
 |---|---|---|---|
-| `.physics.aspect`, `.physics.rminor`, `.physics.eps` | `default_aspect_ratio`, `stellarator_scaling_factors` | `aspect = aspect_ref` (12.3) of the configuration; `rminor = rmajor / aspect` | the aspect ratio (ixc 1 is commented out) |
-| `.tfcoil.n_tf_coils` | `stellarator_scaling_factors` | `coilspermodule x symmetry` = 50, scaled | number of coils |
+| `.physics.aspect`, `.physics.rminor`, `.physics.eps` | `default_aspect_ratio`, `stellarator_scaling_factors`, `stellarator_configuration_parameters` | `aspect = aspect_ref` (12.3) of the configuration; `rminor = rmajor / aspect` | the aspect ratio (ixc 1 is commented out) |
+| `.tfcoil.n_tf_coils` | `stellarator_configuration_parameters` | `coilspermodule x symmetry` = 50, scaled | number of coils |
 | `.stellarator.r_coil_major`, `r_coil_minor` | `stellarator_scaling_factors` | `coil_rmajor/rminor` of the configuration x `f_st_rmajor`, `f_st_coil_aspect` | coil size and plasma-coil distance |
 | `.physics.kappa` (boundary input, 1.79) | -- | frozen configuration constant | -- (fixed with the coil set) |
 | `.stellarator.coilcurrent`, `f_st_i_total` | `coils.coil_current` | `i0 x f_st_b x f_st_rmajor / f_st_n_coils` | coil current follows B and R |
 | `.tfcoil.dr_tf_wp_with_insulation`, `dx_tf_wp_primary_toroidal`, `j_tf_wp`, `n_tf_coil_turns`, `a_tf_wp_*` | `coils.winding_pack_intersect_inputs` + the `wp_width_r_min` root find + `winding_pack_total_size_post` | the WP is sized so that `j_tf_wp = f_j_tf_wp_critical_max x j_critical(B_peak, tftmp + tmargmin)` | WP cross-section and current density (ixc 13/14-style choices in tokamak files) |
 | `.tfcoil.dr_tf_plasma_case`, `dx_tf_side_case_min`, `.build.dr_tf_inboard` | `coils.coil_casing`, `coil_radial_thickness` | fixed fractions of `dr_tf_nose_case` | case thicknesses |
-| `.build.dr_fw_inboard`, `dr_fw_outboard` | `stellarator.build` | `2 x radius_fw_channel + 2 x dr_fw_wall` (= 0.018 m) | first-wall thickness |
+| `.build.dr_fw_inboard`, `dr_fw_outboard` | `stellarator.stellarator_configuration_parameters` | `2 x radius_fw_channel + 2 x dr_fw_wall` (= 0.018 m) | first-wall thickness |
 | `.tfcoil.e_tf_magnetic_stored_total_gj`, `.build.z_tf_inside_half`, `len_tf_coil`, `tfcryoarea` | `coils.*` | configuration constants scaled by `r_coil_minor` | -- (follow the coil set) |
 | `.fwbs.life_fw_fpy` | `fwbs.fw_blanket_shield_geometry` | `abktflnc / pflux_fw_neutron_mw` | blanket replacement schedule (a belief x an output) |
 | `.times.t_plant_pulse_burn` (`^stated`, 3.156e7 s) | `initialisation.stellarator_pulse_times` | 1 year, pinned | steady-state operation |

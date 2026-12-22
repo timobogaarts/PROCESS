@@ -22,7 +22,9 @@ A part whose own models couple is placed inside its problem by SAND (`Part.insid
 **Where it departs** from `alc.py`, and so from the 2026-12-08 benchmark:
 
 - the preset copies every place a part reads that another part computes, the
-  `CONSTANT_LINKS` among them. Each part's `phi` prices the pairs touching it (Eq. 20);
+  `CONSTANT_LINKS` among them (`m_fuel_amu`; the configuration's constants have a node
+  of their own, which no part holds, so they no longer cross). Each part's `phi` prices
+  the pairs touching it (Eq. 20);
 - `--scheme nested` runs the preset as built: the inner loop a fixed point of its own,
   then one update. A nested solve starts from its declared start in every evaluation
   (cottax FR-1), so each update restarts the inner loop from the file's design: at

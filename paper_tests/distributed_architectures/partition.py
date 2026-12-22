@@ -207,12 +207,13 @@ NOT_ECONOMICS = (".stellarator.fwbs.cryostat_and_vv_geometry",)
 ALSO_BUILD = (".stellarator.coils.tf_cryo_area",)
 """The coil cryostat area: a coil dimension, though the coil constraints do not read it."""
 
-CONSTANT_LINKS = frozenset({
-    ".build.dr_fw_inboard", ".build.dr_fw_outboard", ".physics.eps", ".physics.m_fuel_amu",
-    ".stellarator.f_st_n_coils", ".tfcoil.n_tf_coils"})
+CONSTANT_LINKS = frozenset({".physics.m_fuel_amu"})
 """Places one discipline computes and another reads that no design variable moves (each
 bit-identical with every design variable perturbed by 1 %, `constant_links` re-checks):
-read where they are computed, no copy and no consistency constraint."""
+read where they are computed, no copy and no consistency constraint. The stellarator's
+configuration constants (`eps`, `n_tf_coils`, `f_st_n_coils`, `dr_fw_*board`) were here;
+they have a node of their own (`stellarator_configuration_parameters`), which no
+discipline holds, so they no longer cross."""
 
 
 @dataclasses.dataclass(frozen=True)
