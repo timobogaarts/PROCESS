@@ -115,6 +115,7 @@ import numpy as np
 import cottax.assemblies.jax as cx
 from cottax.consumers.json import write_json
 from cottax.consumers.architectures import Atom, Combine, Split
+from cottax.consumers.architectures.interface_types import At
 from cottax.consumers.surface.interface_types import Start as StartMint
 from cottax.core import (ConditionalNode, Delete, FunctionalNode, Insert, Mint, Nest, Plan, Unnest,
                          mint_of, unminted)
@@ -175,6 +176,10 @@ class StageLower(Mint):
 ALC_TOP = C.node("Top")
 """The empty top the ALC preset coordinates under: a problem over the plasma's unknowns
 stating nothing. The preset takes it."""
+INNER_LOOP = C.node("FP")
+"""The preset's inner loop, named as the paper names it. The preset's closing would bind it
+at `^closure.<the cycle's first member>`, here `^closure.costs.convert_fpy_to_calendar`,
+which says nothing of what the node is (`AtInnerLoop`)."""
 CONSISTENCY = cx.Local(TOP)(TOP)
 """`C`, where the preset binds it: every link's consistency held at zero over `w` and `v`."""
 WEIGHTS = cx.absolute.place(cx.V.alc.w)
@@ -401,8 +406,22 @@ def alc_parts(p: Plan, s: Statement, owned) -> tuple:
             cx.absolute.part(TOP, models(PLASMA), owned, (TOP,)))
 
 
+class AtInnerLoop(At):
+    """Where the ALC preset's closing binds the one closure it makes, the inner loop over
+    the parts: at `INNER_LOOP`."""
+
+    def __call__(self, cycle, group):
+        return INNER_LOOP
+
+    def __repr__(self) -> str:
+        return f"at({INNER_LOOP})"
+
+
 def alc(parts, body):
-    return cx.absolute.alc(parts, ALC_TOP, relaxing=cx.Penalising(body, HELD))
+    """cottax's ALC preset, its inner loop bound at `INNER_LOOP` (`AtInnerLoop`): the
+    preset's own closing, but where it binds."""
+    preset = cx.absolute.alc(parts, ALC_TOP, relaxing=cx.Penalising(body, HELD))
+    return dataclasses.replace(preset, closing=dataclasses.replace(preset.closing, at=AtInnerLoop()))
 
 
 def inner(graph):
